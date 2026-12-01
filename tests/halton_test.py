@@ -341,6 +341,27 @@ def test_halton_n1_scrambled_distribution_is_continuous():
     )
 
 
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("n, dim", [(1, 1), (777, 4)])
+def test_halton_cpu_cuda_use_same_scrambled_tail(dtype, n, dim):
+    """A seed must give the same tail shifts on CPU and CUDA."""
+    sampler = Halton(backend="torch", seed=123, scramble=True)
+    with torch.device("cpu"):
+        state = torch.get_rng_state().clone()
+        cpu = sampler.uniform([n, dim], dtype)
+        assert torch.equal(cpu, sampler.uniform([n, dim], dtype))
+        assert torch.equal(state, torch.get_rng_state())
+
+    assert cpu.device.type == "cpu"
+    if torch.cuda.is_available():
+        with torch.device("cuda"):
+            gpu = sampler.uniform([n, dim], dtype)
+        assert gpu.device.type == "cuda"
+        # Allow for hardware-specific floating-point rounding, not different
+        # random shifts.
+        torch.testing.assert_close(gpu.cpu(), cpu, rtol=0, atol=torch.finfo(dtype).eps)
+
+
 if __name__ == "__main__":
     from torchquad.utils.set_up_backend import set_up_backend
 
