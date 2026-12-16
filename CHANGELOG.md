@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The contributing guide now explains how to run the test suite: single files
+  and tests, skipped backends, GPU memory settings and CPU-only runs. Its setup
+  steps use `environment_all_backends.yml` and an editable install, since the
+  base `environment.yml` installs no numerical backend. The last test file that
+  imported torchquad through `sys.path.append` now uses the installed package
+  (#144).
+
 ## [0.7.0] - 2026-11-12
 
 This release adds three samplers for `MonteCarlo` and per-dimension grid sizes,
