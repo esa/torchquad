@@ -7,7 +7,7 @@ from .integration_grid import IntegrationGrid, _per_dimension_counts, grid_func
 from .utils import (
     _is_compiling,
     _setup_integration_domain,
-    _torch_trace_without_warnings,
+    _torch_record_function,
     expand_func_values_and_squeeze_integral,
 )
 
@@ -264,7 +264,7 @@ class GridIntegrator(BaseIntegrator):
                     )
 
                 # Trace the first step
-                step1 = _torch_trace_without_warnings(step1, (integration_domain,))
+                step1 = _torch_record_function(step1, (integration_domain,))
 
                 # Get example input for the third step
                 grid_points, hs, n_per_dim = step1(integration_domain)
@@ -277,9 +277,7 @@ class GridIntegrator(BaseIntegrator):
                 )
 
                 # Trace the third step
-                step3 = _torch_trace_without_warnings(
-                    step3, (function_values, hs, integration_domain)
-                )
+                step3 = _torch_record_function(step3, (function_values, hs, integration_domain))
 
                 # Define a compiled integrate function
                 def compiled_integrate(fn, integration_domain):

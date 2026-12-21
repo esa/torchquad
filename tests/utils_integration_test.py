@@ -10,7 +10,7 @@ from torchquad.integration.utils import (
     _setup_integration_domain,
     _is_compiling,
     _torch_export,
-    _torch_trace_without_warnings,
+    _torch_record_function,
     expand_func_values_and_squeeze_integral,
 )
 from torchquad.utils.set_precision import set_precision
@@ -191,6 +191,11 @@ def test_setup_integration_domain():
 def test_torch_export_keeps_values_and_gradients():
     """The replacement for torch.jit.trace records a function which stays differentiable"""
     torch = pytest.importorskip("torch")
+    if hasattr(torch.jit, "trace"):
+        # torchquad does not use torch.export there, and versions without
+        # torch.compiler.is_exporting() cannot detect it. pytest.skip would count
+        # as an error in the CI job which runs such a version.
+        return
 
     def scaled_sum(points, scale):
         assert _is_compiling(points)
@@ -224,7 +229,12 @@ def _run_is_compiling_tests(dtype_name, backend):
 
         jax.jit(check_compiling)(x)
     elif backend == "torch":
-        _torch_trace_without_warnings(check_compiling, (x,), check_trace=False)(x)
+        import torch
+
+        # Either setting of check_trace makes one of the two recording methods also
+        # execute the function normally, where check_compiling would fail.
+        check_trace = not hasattr(torch.jit, "trace")
+        _torch_record_function(check_compiling, (x,), check_trace=check_trace)(x)
     elif backend == "tensorflow":
         import tensorflow as tf
 

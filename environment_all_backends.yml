@@ -1,5 +1,5 @@
-# Full multi-backend environment (PyTorch, JAX, TensorFlow, NumPy) used by CI
-# and for local all-backends development. CPU builds throughout — see the GPU
+# Full multi-backend environment (PyTorch, JAX, TensorFlow, NumPy) for local
+# development; CI installs the same backends with uv. CPU builds throughout — see the GPU
 # notes below. pip/uv is the primary path (see README); this conda file is the
 # maintained conda path.
 name: torchquad

@@ -7,7 +7,7 @@ from .utils import (
     _is_compiling,
     _setup_integration_domain,
     expand_func_values_and_squeeze_integral,
-    _torch_trace_without_warnings,
+    _torch_record_function,
 )
 from .rng import RNG
 
@@ -207,16 +207,14 @@ class MonteCarlo(BaseIntegrator):
                 step3 = self.calculate_result
 
                 # Trace the first step (which is non-deterministic)
-                step1 = _torch_trace_without_warnings(
-                    step1, (integration_domain,), check_trace=False
-                )
+                step1 = _torch_record_function(step1, (integration_domain,), check_trace=False)
 
                 # Get example input for the third step
                 sample_points = step1(integration_domain)
                 function_values, _ = self.evaluate_integrand(example_integrand, sample_points)
 
                 # Trace the third step
-                step3 = _torch_trace_without_warnings(step3, (function_values, integration_domain))
+                step3 = _torch_record_function(step3, (function_values, integration_domain))
 
                 # Define a compiled integrate function
                 def compiled_integrate(fn, integration_domain):

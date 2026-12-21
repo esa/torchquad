@@ -16,11 +16,11 @@ as you go.
 ### 1. Prepare
 
 - [ ] Verify `main` holds nothing `develop` lacks:
-      `git fetch origin && git rev-list --count --no-merges origin/develop..origin/main`
-      must print `0`. Merge commits are left out because every release PR into `main`
-      leaves one there that `develop` never gets.
-      If it does not print `0`, PR `main` → `develop` first and get it reviewed and merged. Let GitHub
-      create a branch for any conflict fixes; never commit to `main` directly.
+      `git fetch origin && git diff --stat origin/develop...origin/main` must print
+      nothing. Do not count commits instead: every release PR leaves a merge commit
+      on `main` that `develop` never gets. If it prints anything, PR `main` →
+      `develop` first and get it reviewed and merged. Let GitHub create a branch for
+      any conflict fixes; never commit to `main` directly.
 - [ ] Confirm every PR in scope is merged into `develop` and the milestone is empty.
 - [ ] Cut the release branch off `develop`:
       `git switch develop && git pull && git switch -c release/X.Y.Z`

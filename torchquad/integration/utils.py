@@ -333,13 +333,12 @@ def _torch_export(function, example_inputs):
     return torch.export.export(FunctionModule(), example_inputs, strict=False).module()
 
 
-def _torch_trace_without_warnings(function, example_inputs, check_trace=True):
-    """Compile a function with PyTorch and hide tracer warnings
+def _torch_record_function(function, example_inputs, check_trace=True):
+    """Record the operations of a function so that they run without its Python code
 
     PyTorch can show warnings about traces being potentially incorrect because
     the Python3 control flow is not completely recorded.
-    This function can be used to hide the warnings in situations where they are
-    false positives.
+    This function hides them since they are false positives in torchquad.
 
     PyTorch 2.16 removed `torch.jit.trace`, so `torch.export` replaces it there.
     Older versions keep `torch.jit.trace` so that nothing changes for them.
@@ -349,18 +348,24 @@ def _torch_trace_without_warnings(function, example_inputs, check_trace=True):
     in them belong to the recording rather than to any call.
 
     Args:
-        function (function): Function to compile; it may only take tensors
+        function (function): Function to record; it may only take tensors
         example_inputs (tuple of torch tensors): Inputs which fix the shapes and dtypes
-        check_trace (bool, optional): Whether `torch.jit.trace` compares the traced function to the original one. Set this to False for non-deterministic functions. Defaults to True.
+        check_trace (bool, optional): Whether `torch.jit.trace` compares the traced function to the original one; `torch.export` has no such check. Set this to False for functions which draw random numbers. Defaults to True.
 
     Returns:
-        function: The compiled function
+        function: The recorded function
     """
     import torch
 
     if not hasattr(torch.jit, "trace"):
         with raised_minimum_level("WARNING"):
-            return _torch_export(function, example_inputs)
+            exported = _torch_export(function, example_inputs)
+            if not check_trace:
+                # torch.jit.trace executes the function and so draws random numbers,
+                # while torch.export does not. Draw them here, too, so that a seed
+                # gives the same results with every PyTorch version.
+                function(*example_inputs)
+            return exported
 
     with warnings.catch_warnings(), raised_minimum_level("WARNING"):
         warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)
