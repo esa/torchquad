@@ -7,7 +7,7 @@ seed.
 
 The construction is a few lines of array arithmetic, dispatched across
 backends via ``autoray``, so it runs natively on all four supported backends
-without any per-backend branching or additional dependency. The
+without any additional dependency. The
 accuracy/beats-mc/determinism tests below therefore run on every backend.
 
 ``Lattice.uniform`` casts its ``size`` components with plain ``int(...)``,
@@ -31,6 +31,7 @@ import pytest
 import torch
 from autoray import numpy as anp
 
+import torchquad.integration.qmc as qmc_module
 from torchquad.integration.monte_carlo import MonteCarlo
 from torchquad.integration.qmc import (
     Lattice,
@@ -355,6 +356,26 @@ def test_lattice_cpu_cuda_use_same_shift(dtype):
             gpu = lattice.uniform([1024, 4], dtype)
         assert gpu.device.type == "cuda"
         torch.testing.assert_close(gpu.cpu(), cpu, rtol=0, atol=torch.finfo(dtype).eps)
+
+
+def test_lattice_draws_shift_on_cpu_for_every_device(monkeypatch):
+    """The shift must come from a CPU generator whatever the default device is.
+
+    The meta device stands in for CUDA, so that this also fails without a GPU
+    if the shift is drawn on the default device again (#282).
+    """
+    devices = []
+
+    class RecordingRNG(qmc_module.RNG):
+        def __init__(self, *args, **kwargs):
+            devices.append(torch.empty(0).device.type)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(qmc_module, "RNG", RecordingRNG)
+    with torch.device("meta"):
+        points = Lattice(backend="torch", seed=0).uniform([1024, 2], torch.float64)
+    assert devices == ["cpu"]
+    assert points.device.type == "meta"
 
 
 def test_lattice_seed_ignored_when_shift_false():

@@ -174,8 +174,7 @@ class Lattice:
     points in ``[0, 1)`` as a backend tensor, so it is a drop-in replacement for
     the sampler ``MonteCarlo`` uses internally. The construction is a few lines
     of array arithmetic, dispatched across backends via ``autoray``, so it runs
-    natively on all four supported backends without any per-backend branching
-    or additional dependency.
+    natively on all four supported backends without any additional dependency.
 
     The generating vector is loaded from the file
     ``lattice-33002-1024-1048576.npz``, obtained from the *Lattice Rule
@@ -252,6 +251,9 @@ class Lattice:
           are reproducible for a fixed ``seed`` within a backend, but the
           shift itself is drawn independently per backend, so shifted points
           do not match bit-for-bit across backends.
+        - On the ``torch`` backend the shift is drawn on the CPU and moved to
+          the default device, so a fixed ``seed`` gives the same shift on CPU
+          and CUDA.
     """
 
     def __init__(self, backend, seed=None, shift=True, tent=False):
