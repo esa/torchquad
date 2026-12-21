@@ -6,7 +6,7 @@ autoray, which are registered when importing this file
 from autoray import numpy as anp
 from autoray import infer_backend, register_function
 from functools import lru_cache, partial
-from ..utils.library_logger import logger
+from ..utils.library_logger import logger, raised_minimum_level
 import warnings
 
 from ..utils.set_precision import _get_precision
@@ -421,6 +421,10 @@ def _torch_record_function(function, example_inputs, check_trace=True):
     PyTorch 2.16 removed `torch.jit.trace`, so `torch.export` replaces it there.
     Older versions keep `torch.jit.trace` so that nothing changes for them.
 
+    Informational records are dropped while the function is recorded: PyTorch
+    can run it more than once, so each record would be repeated, and the values
+    in them belong to the recording rather than to any call.
+
     Args:
         function (function): Function to record; it may only take tensors
         example_inputs (tuple of torch tensors): Inputs which fix the shapes and dtypes
@@ -432,14 +436,15 @@ def _torch_record_function(function, example_inputs, check_trace=True):
     import torch
 
     if not hasattr(torch.jit, "trace"):
-        exported = _torch_export(function, example_inputs)
-        if not check_trace:
-            # torch.jit.trace executes the function and so draws random numbers,
-            # while torch.export does not. Draw them here, too, so that a seed
-            # gives the same results with every PyTorch version.
-            function(*example_inputs)
-        return exported
+        with raised_minimum_level("WARNING"):
+            exported = _torch_export(function, example_inputs)
+            if not check_trace:
+                # torch.jit.trace executes the function and so draws random numbers,
+                # while torch.export does not. Draw them here, too, so that a seed
+                # gives the same results with every PyTorch version.
+                function(*example_inputs)
+            return exported
 
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), raised_minimum_level("WARNING"):
         warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)
         return torch.jit.trace(function, example_inputs, check_trace=check_trace)

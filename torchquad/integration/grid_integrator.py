@@ -5,6 +5,7 @@ from ..utils.library_logger import logger
 from .base_integrator import BaseIntegrator
 from .integration_grid import IntegrationGrid, _per_dimension_counts, grid_func
 from .utils import (
+    _is_compiling,
     _setup_integration_domain,
     _torch_record_function,
     expand_func_values_and_squeeze_integral,
@@ -132,7 +133,11 @@ class GridIntegrator(BaseIntegrator):
 
         result = self._apply_composite_rule(reshaped_function_values, dim, hs, integration_domain)
 
-        logger.opt(lazy=True).info("Computed integral: {result}", result=lambda: str(result))
+        # During compilation the integral is a symbolic placeholder without a value,
+        # and the record would appear once per compilation instead of once per call.
+        # This does not cover other JAX transformations such as grad and vmap.
+        if not _is_compiling(result):
+            logger.opt(lazy=True).info("Computed integral: {result}", result=lambda: str(result))
         return result
 
     def calculate_grid(

@@ -38,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It now uses `torch.export` on that version, which gives the same results,
   seeded `MonteCarlo` included, but does not make the integration faster. Older
   PyTorch versions still use `torch.jit.trace`, so nothing changes for them (#291).
+- With logging switched on, the JIT-compiled integrate functions no longer log
+  a "Computed integral" record for a traced result: JAX printed a tracer and
+  TensorFlow a graph tensor under loguru's own module name, so a host's
+  `logger.disable("torchquad")` did not silence it. While PyTorch
+  records a function, torchquad drops all records below WARNING, which used to
+  appear once per trace (#281).
 - Seeded PyTorch Halton sampling now uses the same continuous tail shifts on CPU
   and CUDA. The CPU sequence is unchanged; seeded, scrambled points on CUDA differ
   from 0.7.0 by up to about 5e-5 (#282).
