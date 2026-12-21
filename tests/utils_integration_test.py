@@ -9,6 +9,8 @@ from torchquad.integration.utils import (
     _add_at_indices,
     _setup_integration_domain,
     _is_compiling,
+    _torch_export,
+    _torch_trace_without_warnings,
     expand_func_values_and_squeeze_integral,
 )
 from torchquad.utils.set_precision import set_precision
@@ -186,6 +188,25 @@ def test_setup_integration_domain():
     _run_tests_with_all_backends(_run_setup_integration_domain_tests)
 
 
+def test_torch_export_keeps_values_and_gradients():
+    """The replacement for torch.jit.trace records a function which stays differentiable"""
+    torch = pytest.importorskip("torch")
+
+    def scaled_sum(points, scale):
+        assert _is_compiling(points)
+        return torch.sum(points**2) * scale
+
+    points = torch.tensor([1.0, 2.0], dtype=torch.float64, requires_grad=True)
+    scale = torch.tensor(1.0, dtype=torch.float64)
+    exported = _torch_export(scaled_sum, (points, scale))
+    # Other values than the example inputs must not reuse anything from the recording
+    other_points = torch.tensor([3.0, -1.0], dtype=torch.float64, requires_grad=True)
+    value = exported(other_points, 2.0 * scale)
+    assert value.item() == 20.0
+    (gradient,) = torch.autograd.grad(value, other_points)
+    assert gradient.tolist() == [12.0, -4.0]
+
+
 def _run_is_compiling_tests(dtype_name, backend):
     """
     Test _is_compiling with the given dtype and numerical backend
@@ -203,9 +224,7 @@ def _run_is_compiling_tests(dtype_name, backend):
 
         jax.jit(check_compiling)(x)
     elif backend == "torch":
-        import torch
-
-        torch.jit.trace(check_compiling, (x,), check_trace=False)(x)
+        _torch_trace_without_warnings(check_compiling, (x,), check_trace=False)(x)
     elif backend == "tensorflow":
         import tensorflow as tf
 

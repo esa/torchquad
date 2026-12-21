@@ -18,14 +18,15 @@ b. Clone the repo
 
       git clone https://github.com/esa/torchquad.git
 
-c. With the default configuration, all numerical backends with CUDA support are installed. If this should not happen, comment out unwanted packages in ``environment.yml``.
-
-d. Set up the environment. This creates a conda environment called ``torchquad`` and installs the required dependencies.
+c. Set up the environment. ``environment_all_backends.yml`` creates a conda environment called ``torchquad`` with all four numerical backends (CPU builds); the base ``environment.yml`` installs none of them. Then install *torchquad* itself in editable mode together with the development tools.
 
    .. code-block:: bash
 
-      conda env create -f environment.yml
+      conda env create -f environment_all_backends.yml
       conda activate torchquad
+      pip install -e ".[dev]"
+
+   Without conda, ``pip install -e ".[dev,all]"`` installs the same. For GPU builds of the backends, see :ref:`installation`.
 
 Once the installation is done, then you are ready to contribute. 
 Please note that PRs should be created from and into the ``develop`` branch. For each release the develop branch is merged into main.
@@ -40,3 +41,36 @@ and we will have a look at your contribution as soon as we can.
 Furthermore, please make sure that your PR passes all automated tests. Review will only happen after that.
 Only PRs created on the ``develop`` branch with all tests passing will be considered. The only exception to this rule is if you want to update the documentation in relation to the current release on ``conda`` / ``pip``. 
 In that case you may ask to merge directly into ``main``.
+
+Running the tests
+-----------------
+
+The tests live in ``tests/`` and are run from inside that directory, as CI does.
+They import the installed package, so install *torchquad* in editable mode first (step 2c above).
+
+.. code-block:: bash
+
+   cd tests/
+   pytest                                           # the whole suite
+   pytest trapezoid_test.py                         # one file
+   pytest trapezoid_test.py::test_integrate_torch   # one test
+
+Tests for a backend that is not installed are skipped, and ``pytest -ra`` lists every skip with its reason.
+CI installs all four backends and treats any skip as an error (``--error-for-skips``), so install all of them before opening a pull request.
+
+On a GPU machine the backends are imported one after another in the same process, and JAX and TensorFlow reserve most of the GPU memory by default.
+If tests fail with out-of-memory errors, set these variables before running ``pytest``:
+
+.. code-block:: bash
+
+   export XLA_PYTHON_CLIENT_PREALLOCATE=false
+   export TF_FORCE_GPU_ALLOW_GROWTH=true
+   export TF_GPU_ALLOCATOR=cuda_malloc_async
+
+To run the tests on the CPU only, hide the GPUs:
+
+.. code-block:: bash
+
+   CUDA_VISIBLE_DEVICES="" pytest
+
+The formatting, linting and coverage commands that CI runs are listed in :doc:`ci_cd`.
