@@ -83,7 +83,9 @@ class MonteCarlo(BaseIntegrator):
             and function_values.dtype != integral.dtype
         ):
             integral = integral.astype(function_values.dtype)
-        # A traced result is a symbolic placeholder with no value to report.
+        # During compilation the integral is a symbolic placeholder without a value,
+        # and the record would appear once per compilation instead of once per call.
+        # This does not cover other JAX transformations such as grad and vmap.
         if not _is_compiling(integral):
             logger.opt(lazy=True).info("Computed integral: {result}", result=lambda: str(integral))
         return integral

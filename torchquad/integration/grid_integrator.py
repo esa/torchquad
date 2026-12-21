@@ -111,9 +111,9 @@ class GridIntegrator(BaseIntegrator):
 
         result = self._apply_composite_rule(reshaped_function_values, dim, hs, integration_domain)
 
-        # While a compiled function is being traced, the result is a symbolic
-        # placeholder: there is no value to report and the record would be
-        # emitted once per trace rather than once per call.
+        # During compilation the integral is a symbolic placeholder without a value,
+        # and the record would appear once per compilation instead of once per call.
+        # This does not cover other JAX transformations such as grad and vmap.
         if not _is_compiling(result):
             logger.opt(lazy=True).info("Computed integral: {result}", result=lambda: str(result))
         return result

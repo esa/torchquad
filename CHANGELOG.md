@@ -26,8 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With logging switched on, the JIT-compiled integrate functions no longer log
   a "Computed integral" record for a traced result: JAX printed a tracer and
   TensorFlow a graph tensor under loguru's own module name, so a host's
-  `logger.disable("torchquad")` did not silence it. PyTorch no longer repeats
-  records once per trace (#281).
+  `logger.disable("torchquad")` did not silence it. While PyTorch
+  records a function, torchquad drops all records below WARNING, which used to
+  appear once per trace (#281).
 - Seeded PyTorch Halton sampling now uses the same continuous tail shifts on CPU
   and CUDA. The existing CPU sequence is unchanged (#282).
 
