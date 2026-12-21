@@ -1,9 +1,12 @@
 import math
 
 import pytest
+import scipy.special
+import torch
 from autoray import numpy as anp, get_dtype_name, to_backend_dtype, to_numpy
 
 import torchquad.integration.gaussian as gaussian_module
+from torchquad import Trapezoid
 from torchquad.integration.gaussian import (
     MAX_NODES_PER_DIMENSION,
     GaussLegendre,
@@ -206,26 +209,50 @@ def _run_float32_jit_tests(backend, _precision):
         assert abs(float(to_numpy(value)) - _EXP_INTEGRAL) < 1e-6
 
 
-class _LegacyHookGaussian(GaussLegendre):
-    """A subclass which overrides the hooks with the signatures the tutorial documents."""
+class _GaussHermite(Gaussian):
+    """The custom integrator of the tutorial, with nodes and weights of its own"""
 
-    def _weights(self, N, dim, backend, requires_grad=False):
-        return super()._weights(N, dim, backend, requires_grad)
+    def __init__(self):
+        super().__init__()
+        self._root_fn = scipy.special.roots_hermite
 
-    def _roots(self, N, backend, requires_grad=False):
-        return super()._roots(N, backend, requires_grad)
+    @staticmethod
+    def _apply_composite_rule(cur_dim_areas, dim, hs, domain):
+        for _ in range(dim):
+            cur_dim_areas = anp.sum(cur_dim_areas, axis=len(cur_dim_areas.shape) - 1)
+        return cur_dim_areas
 
 
 def _run_float32_subclass_tests(backend, _precision):
     """Subclasses need no dtype handling of their own to keep a float32 domain's precision."""
-    value = _LegacyHookGaussian().integrate(
-        lambda points: anp.exp(points[:, 0]),
+    value = _GaussHermite().integrate(
+        lambda points: 1.0 - points[:, 0],
         dim=1,
-        N=11,
+        N=20,
         integration_domain=_float32_domain(backend),
     )
     assert get_dtype_name(value) == "float32"
-    assert abs(float(to_numpy(value)) - _EXP_INTEGRAL) < 1e-6
+    assert abs(float(to_numpy(value)) - math.sqrt(math.pi)) < 1e-6
+
+
+@pytest.mark.parametrize("integrator_class", [GaussLegendre, Trapezoid])
+@pytest.mark.parametrize("compile_dtype", [torch.float32, torch.float64])
+def test_compiled_torch_follows_domain_precision(compile_dtype, integrator_class):
+    """The compiled integrator uses the precision of each domain it is called with."""
+    integrator = integrator_class()
+
+    def integrand(points):
+        return torch.exp(points[:, 0])
+
+    integrate = integrator.get_jit_compiled_integrate(
+        dim=1, N=21, integration_domain=torch.tensor([[-1.0, 1.0]], dtype=compile_dtype)
+    )
+    for dtype in [torch.float32, torch.float64, torch.float32]:
+        domain = torch.tensor([[-1.0, 1.0]], dtype=dtype)
+        value = integrate(integrand, domain)
+        expected = integrator.integrate(integrand, dim=1, N=21, integration_domain=domain)
+        assert value.dtype == dtype
+        torch.testing.assert_close(value, expected, rtol=4 * torch.finfo(dtype).eps, atol=0)
 
 
 def _run_node_limit_tests(backend, _precision):
@@ -313,6 +340,9 @@ test_float32_subclass_tensorflow = setup_test_for_backend(
     _run_float32_subclass_tests, "tensorflow", "float32"
 )
 test_float32_jit_torch = setup_test_for_backend(_run_float32_jit_tests, "torch", "float32")
+test_float32_jit_tensorflow = setup_test_for_backend(
+    _run_float32_jit_tests, "tensorflow", "float32"
+)
 test_float32_jit_jax = setup_test_for_backend(_run_float32_jit_tests, "jax", "float32")
 
 test_node_limit_numpy = setup_test_for_backend(_run_node_limit_tests, "numpy", "float64")

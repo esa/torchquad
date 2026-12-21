@@ -268,7 +268,7 @@ class GridIntegrator(BaseIntegrator):
 
         elif backend == "torch":
             # Torch requires explicit tracing with example inputs.
-            def do_compile(example_integrand):
+            def do_compile(example_integrand, integration_domain):
                 # Define traceable first and third steps
                 def step1(integration_domain):
                     grid_points, hs, n_per_dim = self.calculate_grid(N, integration_domain)
@@ -314,13 +314,20 @@ class GridIntegrator(BaseIntegrator):
                 return compiled_integrate
 
             # Do the compilation when the returned function is executed the
-            # first time
-            compiled_func = [None]
+            # first time with a domain of a given precision. The recorded steps
+            # have a fixed precision, so another one needs its own compilation.
+            compiled_funcs = {}
+            example_domain = integration_domain
 
             def lazy_compiled_integrate(fn, integration_domain):
-                if compiled_func[0] is None:
-                    compiled_func[0] = do_compile(fn)
-                return compiled_func[0](fn, integration_domain)
+                dtype = integration_domain.dtype
+                if dtype not in compiled_funcs:
+                    example = example_domain
+                    if example.dtype != dtype:
+                        example = example.detach().to(dtype)
+                        example.requires_grad_(example_domain.requires_grad)
+                    compiled_funcs[dtype] = do_compile(fn, example)
+                return compiled_funcs[dtype](fn, integration_domain)
 
             return lazy_compiled_integrate
 

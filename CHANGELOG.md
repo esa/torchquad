@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weights come from NumPy in float64. They are still computed in float64 and
   then cast, so float32 results now differ from 0.7.0 by float32 rounding
   (#279).
+- The PyTorch function from `get_jit_compiled_integrate` of the grid-based
+  integrators follows the precision of the domain it is called with, not that of
+  the domain it was compiled for (#283).
 - Uniform Newton-Cotes grids compute their spacing from the domain bounds and
   point counts, avoiding incorrect integral scaling when the first two grid
   coordinates round to the same value or to an inaccurate distance.
