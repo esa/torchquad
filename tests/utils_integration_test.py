@@ -229,7 +229,7 @@ def _run_is_compiling_tests(dtype_name, backend):
 
         jax.jit(check_compiling)(x)
     elif backend == "torch":
-        _torch_record_function(check_compiling, (x,), check_trace=False)(x)
+        _torch_record_function(check_compiling, (x,))(x)
     elif backend == "tensorflow":
         import tensorflow as tf
 
