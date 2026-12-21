@@ -308,9 +308,7 @@ test_float32_subclass_numpy = setup_test_for_backend(
 test_float32_subclass_torch = setup_test_for_backend(
     _run_float32_subclass_tests, "torch", "float32"
 )
-test_float32_subclass_jax = setup_test_for_backend(
-    _run_float32_subclass_tests, "jax", "float32"
-)
+test_float32_subclass_jax = setup_test_for_backend(_run_float32_subclass_tests, "jax", "float32")
 test_float32_subclass_tensorflow = setup_test_for_backend(
     _run_float32_subclass_tests, "tensorflow", "float32"
 )
