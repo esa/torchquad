@@ -5,7 +5,7 @@ autoray, which are registered when importing this file
 
 from autoray import numpy as anp
 from autoray import infer_backend, register_function
-from functools import partial
+from functools import lru_cache, partial
 from ..utils.library_logger import logger
 import warnings
 
@@ -61,14 +61,19 @@ def _add_at_indices(target, indices, source, is_sorted=False):
         target (backend tensor): Tensor to which the source values are added
         indices (int backend tensor): Indices into target for each value in source
         source (backend tensor): Values which are added to target
-        is_sorted (bool, optional): Set this to True if indices is monotonically increasing to skip a redundant sorting step with the numpy backend. Defaults to False.
+        is_sorted (bool, optional): Set this to True if indices is monotonically increasing to skip a redundant sorting step with numpy, and with torch for floating-point values on CUDA. A wrong True gives wrong sums there. Defaults to False.
 
     Raises:
         NotImplementedError: If the numerical backend of ``target`` is neither numpy nor torch.
     """
     backend = infer_backend(target)
     if backend == "torch":
-        target.scatter_add_(dim=0, index=indices, src=source)
+        if target.is_cuda and target.is_floating_point():
+            # On CUDA, scatter_add_ adds floating-point values with atomic operations in an
+            # order that changes between runs, so VEGAS would not reproduce for a fixed seed
+            _add_at_indices_in_order(target, indices, source, is_sorted)
+        else:
+            target.scatter_add_(dim=0, index=indices, src=source)
     elif backend == "numpy":
         # Use indicator matrices to reduce the Python interpreter overhead
         # Based on VegasFlow's consume_array_into_indices function
@@ -100,6 +105,79 @@ def _add_at_indices(target, indices, source, is_sorted=False):
             target[t1:t2] += anp.sum(anp.where(indicator, source[i1:i2], zero), axis=1)
     else:
         raise NotImplementedError(f"Unsupported numerical backend: {backend}")
+
+
+def _add_at_indices_in_order(target, indices, source, is_sorted=False):
+    """
+    Add source[i] to target at target[indices[i]] for each index i in-place, summing in a fixed order.
+
+    The values for each target index are added up in their order in ``source`` and the sum is
+    then added to ``target``, so the result is the same in every run, also on CUDA.
+    This function supports only torch.
+
+    Args:
+        target (torch tensor): One-dimensional tensor to which the source values are added
+        indices (int torch tensor): Indices into target for each value in source
+        source (torch tensor): Values which are added to target
+        is_sorted (bool, optional): Set this to True if indices is monotonically increasing to skip the sorting step. Defaults to False.
+    """
+    if not is_sorted:
+        indices, permutation = indices.sort(stable=True)
+        source = source[permutation]
+    # The values for target index k are source[offsets[k]:offsets[k + 1]]. Integer
+    # additions do not depend on their order, so scatter_add_ can count them.
+    counts = indices.new_zeros(target.shape[0] + 1)
+    counts.scatter_add_(0, indices + 1, anp.ones_like(indices))
+    offsets = anp.cumsum(counts, axis=0)
+    target += _get_torch_segment_sum().apply(source, indices, offsets)
+
+
+@lru_cache(maxsize=1)
+def _get_torch_segment_sum():
+    """Get the autograd function which sums consecutive segments of a torch tensor
+
+    Returns:
+        type: Subclass of torch.autograd.Function
+    """
+    import torch
+
+    class SegmentSum(torch.autograd.Function):
+        """torch.segment_reduce, whose own derivative cannot be differentiated again"""
+
+        @staticmethod
+        def forward(source, indices, offsets):
+            # unsafe=True skips a validation of the offsets, which are valid by
+            # construction, that would otherwise wait for the GPU
+            return torch.segment_reduce(source, "sum", offsets=offsets, unsafe=True)
+
+        @staticmethod
+        def setup_context(ctx, inputs, _output):
+            ctx.save_for_backward(inputs[1])
+
+        @staticmethod
+        def backward(ctx, gradient):
+            (indices,) = ctx.saved_tensors
+            return gradient[indices], None, None
+
+    return SegmentSum
+
+
+def _cumsum_in_order(values):
+    """
+    Get the cumulative sum of a one-dimensional tensor, summing in a fixed order.
+
+    On CUDA, the cumulative sum of many floating-point values (about 40000 or more)
+    changes between runs, so it is calculated on the CPU there.
+
+    Args:
+        values (backend tensor): One-dimensional tensor
+
+    Returns:
+        backend tensor: Cumulative sum on the device of the input
+    """
+    if infer_backend(values) == "torch" and values.is_cuda and values.is_floating_point():
+        return anp.cumsum(values.cpu(), axis=0).to(values.device)
+    return anp.cumsum(values, axis=0)
 
 
 def _setup_integration_domain(dim, integration_domain, backend):
