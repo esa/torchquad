@@ -148,10 +148,11 @@ The test suite runs with comprehensive coverage:
 .. code-block:: bash
 
    cd tests/
-   pytest -ra --error-for-skips \\
-          --junitxml=pytest.xml \\
-          --cov-report=term-missing:skip-covered \\
-          --cov=../torchquad . | tee pytest-coverage.txt
+   pytest -ra --error-for-skips \
+          --junitxml=pytest.xml \
+          --cov-report=term-missing:skip-covered \
+          --cov=../torchquad \
+          --cov-fail-under=85 . | tee pytest-coverage.txt
 
 **Test Parameters**:
 
