@@ -57,6 +57,8 @@ def grid_func(integration_domain, N, requires_grad=False, backend=None):
     return _linspace_with_grads(a, b, N, requires_grad=requires_grad)
 
 
+# IntegrationGrid.__init__ has a parameter named grid_func, which shadows the
+# function above. This name lets it recognise the default.
 _uniform_grid_func = grid_func
 
 
@@ -81,7 +83,7 @@ class IntegrationGrid:
         Args:
             N (int or sequence of int): Total desired number of points in the grid, or the number of points for each dimension. Scalar values use the next lower root depending on dim.
             integration_domain (list or backend tensor): Domain to choose points in, e.g. [[-1,1],[0,1]]. It also determines the numerical backend (if it is a list, the backend is "torch").
-            grid_func (function): function for generating a grid of points over which to integrate (arguments: integration_domain, N, requires_grad, backend)
+            grid_func (function): function for generating a grid of points over which to integrate (arguments: integration_domain, N, requires_grad, backend). Only the default function gets its mesh width from the domain bounds; for any other function it is the distance between the first two points of each dimension.
             disable_integration_domain_check (bool): Disbaling integration domain checks (default False)
         """
         start = perf_counter()
@@ -138,14 +140,13 @@ class IntegrationGrid:
         spacing = [axis_points[1] - axis_points[0] for axis_points in grid_1d]
         if grid_func is _uniform_grid_func:
             for dimension, count in enumerate(counts):
-                # Rounded coordinates may coincide. Use the nominal spacing unless
-                # the span overflows and linspace may still produce finite steps.
-                span = integration_domain[dimension, 1] - integration_domain[dimension, 0]
+                # Rounded coordinates may coincide, so derive the spacing from the
+                # bounds. Halving them first is exact and keeps the span of a very
+                # wide domain from overflowing.
+                lower, upper = integration_domain[dimension, 0], integration_domain[dimension, 1]
+                nominal_spacing = 2 * ((upper / 2 - lower / 2) / (count - 1))
                 # NumPy 1.x can widen scalar division by a Python integer.
-                nominal_spacing = astype(span / (count - 1), spacing[dimension].dtype)
-                spacing[dimension] = anp.where(
-                    anp.isfinite(span), nominal_spacing, spacing[dimension]
-                )
+                spacing[dimension] = astype(nominal_spacing, spacing[dimension].dtype)
         self.h = anp.stack(spacing, like=integration_domain)
 
         logger.opt(lazy=True).debug("Grid mesh width is {h}", h=lambda: str(self.h))

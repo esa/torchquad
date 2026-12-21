@@ -18,17 +18,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Uniform Newton-Cotes grids compute their spacing from the domain bounds and
   point counts, avoiding incorrect integral scaling when the first two grid
-  coordinates round to the same value or to an inaccurate distance.
+  coordinates round to the same value or to an inaccurate distance. On other
+  domains, results can change by floating-point rounding (#286).
 - `VEGAS` now reproduces bit for bit for a fixed seed on CUDA devices, as on the CPU.
   Its map and stratification sums no longer use CUDA atomic additions or CUDA
   cumulative sums, whose order changed between runs. Seeded results on CUDA differ
   from 0.7.0; CPU results are unchanged (#278).
 - `get_jit_compiled_integrate` works with PyTorch 2.16, which removed
   `torch.jit.trace`; it raised an `AttributeError` for every integrator there.
-  It now uses `torch.export` on that version. Older PyTorch versions still use
-  `torch.jit.trace`, so nothing changes for them.
+  It now uses `torch.export` on that version, which gives the same results,
+  seeded `MonteCarlo` included, but does not make the integration faster. Older
+  PyTorch versions still use `torch.jit.trace`, so nothing changes for them (#291).
 - Seeded PyTorch Halton sampling now uses the same continuous tail shifts on CPU
-  and CUDA. The existing CPU sequence is unchanged (#282).
+  and CUDA. The CPU sequence is unchanged; seeded, scrambled points on CUDA differ
+  from 0.7.0 by up to about 5e-5 (#282).
 
 ## [0.7.0] - 2026-11-12
 

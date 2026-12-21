@@ -203,6 +203,22 @@ def test_monte_carlo_calculate_result_error_handling():
     assert "function_values argument not found" in str(exc_info.value)
 
 
+def test_compiled_seeded_sequence_torch():
+    """A seed must give the same compiled results with every PyTorch version.
+
+    The expected values come from torch.jit.trace with PyTorch 2.15, which
+    torch.export replaces from version 2.16 on.
+    """
+    with torch.device("cpu"):
+        domain = torch.tensor([[0.0, 1.0]], dtype=torch.float64)
+        for _ in range(2):
+            integrate = MonteCarlo().get_jit_compiled_integrate(
+                dim=1, N=100, integration_domain=domain, seed=0
+            )
+            results = [integrate(lambda points: points[:, 0], domain).item() for _ in range(3)]
+            assert results == pytest.approx([0.50630243, 0.49727752, 0.50304723], abs=1e-8)
+
+
 test_integrate_numpy = setup_test_for_backend(_run_monte_carlo_tests, "numpy", "float32")
 test_integrate_torch = setup_test_for_backend(_run_monte_carlo_tests, "torch", "float32")
 test_integrate_jax = setup_test_for_backend(_run_monte_carlo_tests, "jax", "float32")
