@@ -157,9 +157,12 @@ torchquad._deployment_test()
 After cloning the repository, developers can check the functionality of `torchquad` by running
 
 ```sh
-pip install -e .
+pip install -e ".[dev,all]"
+cd tests/
 pytest
 ```
+
+The [contributing guide](https://torchquad.readthedocs.io/en/main/contributing.html) explains how to run parts of the test suite.
 
 <!-- USAGE EXAMPLES -->
 ## Usage

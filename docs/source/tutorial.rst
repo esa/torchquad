@@ -748,10 +748,15 @@ we can JIT-compile the performance-relevant parts of the integrate method:
 
 This code shows two ways of compiling the integration.
 In the first case, we use ``integrator.get_jit_compiled_integrate``,
-which internally uses ``torch.export`` (``torch.jit.trace`` before PyTorch 2.16,
-which removed it) to compile performance-relevant code parts except the
-integrand evaluation.
-In the second case we directly compile ``integrator.integrate``.
+which internally records the performance-relevant code parts except the
+integrand evaluation with ``torch.jit.trace``.
+PyTorch 2.16 removed ``torch.jit.trace``, so ``torch.export`` is used there.
+It runs the recorded operations without optimizing them, so do not expect the
+first case to be faster than the uncompiled code with that version.
+In the second case we directly compile ``integrator.integrate`` with
+``torch.compile``, which needs a C++ compiler on the CPU. It compiles as much of
+the method as it can and runs the rest, such as the check of the domain's
+bounds, in Python.
 The function created in the first case may be a bit slower,
 but it works even if the integrand cannot be compiled and we can re-use it
 with other integrand functions.
