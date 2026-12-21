@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   imported torchquad through `sys.path.append` now uses the installed package
   (#144).
 
+### Fixed
+- `get_jit_compiled_integrate` works with PyTorch 2.16, which removed
+  `torch.jit.trace`; it raised an `AttributeError` for every integrator there.
+  It now uses `torch.export` on that version. Older PyTorch versions still use
+  `torch.jit.trace`, so nothing changes for them.
+
 ## [0.7.0] - 2026-11-12
 
 This release adds three samplers for `MonteCarlo` and per-dimension grid sizes,
