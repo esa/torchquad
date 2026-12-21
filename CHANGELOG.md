@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `torch.jit.trace`; it raised an `AttributeError` for every integrator there.
   It now uses `torch.export` on that version. Older PyTorch versions still use
   `torch.jit.trace`, so nothing changes for them.
+- Seeded PyTorch Halton sampling now uses the same continuous tail shifts on CPU
+  and CUDA. The existing CPU sequence is unchanged (#282).
 
 ## [0.7.0] - 2026-11-12
 
