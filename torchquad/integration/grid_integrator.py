@@ -28,8 +28,27 @@ class GridIntegrator(BaseIntegrator):
         """
         return grid_func
 
-    def _weights(self, N, dim, backend, requires_grad=False, *, dtype):
+    def _weights(self, N, dim, backend, requires_grad=False):
         return None
+
+    def _weights_in_grid_precision(self, n_per_dim, dim, grid_points):
+        """Return the rule's weights in the precision of the grid points.
+
+        Rules such as Gaussian compute their weights in float64, which would
+        otherwise promote a float32 integration to float64.
+
+        Args:
+            n_per_dim (int or sequence of int): Number of grid points per dimension.
+            dim (int): Dimensionality of the integration domain.
+            grid_points (backend tensor): Points at which the integrand is evaluated.
+
+        Returns:
+            backend tensor or None: The weights, or None if the rule has none.
+        """
+        weights = self._weights(n_per_dim, dim, infer_backend(grid_points))
+        if weights is None:
+            return None
+        return astype(weights, get_dtype_name(grid_points))
 
     def integrate(self, fn, dim, N, integration_domain, backend, args=None):
         """Integrate the passed function on the passed domain using a Composite Newton Cotes rule.
@@ -66,7 +85,7 @@ class GridIntegrator(BaseIntegrator):
         function_values, num_points = self.evaluate_integrand(
             fn,
             grid_points,
-            weights=self._weights(n_per_dim, dim, backend, dtype=get_dtype_name(grid_points)),
+            weights=self._weights_in_grid_precision(n_per_dim, dim, grid_points),
             args=args,
         )
         self._nr_of_fevals = num_points
@@ -241,9 +260,7 @@ class GridIntegrator(BaseIntegrator):
                 function_values, _ = self.evaluate_integrand(
                     fn,
                     grid_points,
-                    weights=self._weights(
-                        n_per_dim, dim, backend, dtype=get_dtype_name(grid_points)
-                    ),
+                    weights=self._weights_in_grid_precision(n_per_dim, dim, grid_points),
                 )
                 return jit_calculate_result(function_values, dim, n_per_dim, hs, integration_domain)
 
@@ -275,9 +292,7 @@ class GridIntegrator(BaseIntegrator):
                 function_values, _ = self.evaluate_integrand(
                     example_integrand,
                     grid_points,
-                    weights=self._weights(
-                        n_per_dim, dim, backend, dtype=get_dtype_name(grid_points)
-                    ),
+                    weights=self._weights_in_grid_precision(n_per_dim, dim, grid_points),
                 )
 
                 # Trace the third step
@@ -291,9 +306,7 @@ class GridIntegrator(BaseIntegrator):
                     function_values, _ = self.evaluate_integrand(
                         fn,
                         grid_points,
-                        weights=self._weights(
-                            n_per_dim, dim, backend, dtype=get_dtype_name(grid_points)
-                        ),
+                        weights=self._weights_in_grid_precision(n_per_dim, dim, grid_points),
                     )
                     result = step3(function_values, hs, integration_domain)
                     return result

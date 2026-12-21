@@ -206,6 +206,28 @@ def _run_float32_jit_tests(backend, _precision):
         assert abs(float(to_numpy(value)) - _EXP_INTEGRAL) < 1e-6
 
 
+class _LegacyHookGaussian(GaussLegendre):
+    """A subclass which overrides the hooks with the signatures the tutorial documents."""
+
+    def _weights(self, N, dim, backend, requires_grad=False):
+        return super()._weights(N, dim, backend, requires_grad)
+
+    def _roots(self, N, backend, requires_grad=False):
+        return super()._roots(N, backend, requires_grad)
+
+
+def _run_float32_subclass_tests(backend, _precision):
+    """Subclasses need no dtype handling of their own to keep a float32 domain's precision."""
+    value = _LegacyHookGaussian().integrate(
+        lambda points: anp.exp(points[:, 0]),
+        dim=1,
+        N=11,
+        integration_domain=_float32_domain(backend),
+    )
+    assert get_dtype_name(value) == "float32"
+    assert abs(float(to_numpy(value)) - _EXP_INTEGRAL) < 1e-6
+
+
 def _run_node_limit_tests(backend, _precision):
     """Too many nodes per dimension must raise before allocating, on every backend.
 
@@ -280,6 +302,18 @@ test_float32_numpy = setup_test_for_backend(_run_float32_tests, "numpy", "float3
 test_float32_torch = setup_test_for_backend(_run_float32_tests, "torch", "float32")
 test_float32_jax = setup_test_for_backend(_run_float32_tests, "jax", "float32")
 test_float32_tensorflow = setup_test_for_backend(_run_float32_tests, "tensorflow", "float32")
+test_float32_subclass_numpy = setup_test_for_backend(
+    _run_float32_subclass_tests, "numpy", "float32"
+)
+test_float32_subclass_torch = setup_test_for_backend(
+    _run_float32_subclass_tests, "torch", "float32"
+)
+test_float32_subclass_jax = setup_test_for_backend(
+    _run_float32_subclass_tests, "jax", "float32"
+)
+test_float32_subclass_tensorflow = setup_test_for_backend(
+    _run_float32_subclass_tests, "tensorflow", "float32"
+)
 test_float32_jit_torch = setup_test_for_backend(_run_float32_jit_tests, "torch", "float32")
 test_float32_jit_jax = setup_test_for_backend(_run_float32_jit_tests, "jax", "float32")
 
