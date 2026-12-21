@@ -75,9 +75,7 @@ def _vegas_backward_compat_test(backend, dtype_name=None):
 def _vegas_result_matches_bare_test(backend, dtype_name=None):
     """The bundled integral must equal the bare integral for the same run.
 
-    numpy only: its RNG is instance-local and its reductions are deterministic,
-    so two identically-seeded runs agree bit-for-bit. (torch here runs on the GPU,
-    whose reductions are not bit-reproducible.)
+    Two identically-seeded runs agree bit-for-bit, with torch also on CUDA.
     """
     bare = VEGAS().integrate(_integrand, dim=_DIM, N=_N, integration_domain=_DOMAIN, seed=3)
     bundled = VEGAS().integrate(
@@ -87,7 +85,7 @@ def _vegas_result_matches_bare_test(backend, dtype_name=None):
 
 
 def _vegas_determinism_test(backend, dtype_name=None):
-    """A fixed seed reproduces the integral and its error (numpy only, see above)."""
+    """A fixed seed reproduces the integral and its error (see above)."""
     first = VEGAS().integrate(
         _integrand, dim=_DIM, N=_N, integration_domain=_DOMAIN, seed=11, return_error=True
     )
@@ -160,11 +158,15 @@ test_vegas_error_calibration_torch = setup_test_for_backend(
     _vegas_error_calibration_test, "torch", "float64"
 )
 
-# numpy-only: bit-for-bit equality/reproducibility (see docstrings).
+# Bit-for-bit equality/reproducibility (see docstrings).
 test_vegas_result_matches_bare_numpy = setup_test_for_backend(
     _vegas_result_matches_bare_test, "numpy", "float64"
 )
+test_vegas_result_matches_bare_torch = setup_test_for_backend(
+    _vegas_result_matches_bare_test, "torch", "float64"
+)
 test_vegas_determinism_numpy = setup_test_for_backend(_vegas_determinism_test, "numpy", "float64")
+test_vegas_determinism_torch = setup_test_for_backend(_vegas_determinism_test, "torch", "float64")
 
 
 if __name__ == "__main__":

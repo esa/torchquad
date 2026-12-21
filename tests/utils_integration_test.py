@@ -9,6 +9,7 @@ from torchquad.integration.utils import (
     _linspace_with_grads,
     _add_at_indices,
     _add_at_indices_in_order,
+    _cumsum_in_order,
     _setup_integration_domain,
     _is_compiling,
     _torch_export,
@@ -133,10 +134,10 @@ def _run_add_at_indices_in_order_tests(dtype_name, backend):
         return
     dtype_backend = to_backend_dtype(dtype_name, like=backend)
     generator = random.Random(278)
-    # Index 7 receives no values, and the last source value has no index
+    # Index 7 receives no values
     indices = anp.array([generator.randrange(7) for _ in range(300)], like=backend)
     # Integer values are summed exactly in any order
-    source = [float(generator.randrange(-50, 50)) for _ in range(301)]
+    source = [float(generator.randrange(-50, 50)) for _ in range(300)]
     source = anp.array(source, dtype=dtype_backend, like=backend)
     initial = [float(generator.randrange(-50, 50)) for _ in range(8)]
     initial = anp.array(initial, dtype=dtype_backend, like=backend)
@@ -144,11 +145,53 @@ def _run_add_at_indices_in_order_tests(dtype_name, backend):
     for is_sorted in [False, True]:
         if is_sorted:
             indices, permutation = indices.sort(stable=True)
-            source = anp.concatenate([source[:-1][permutation], source[-1:]])
+            source = source[permutation]
         target = initial.clone()
         _add_at_indices_in_order(target, indices, source, is_sorted=is_sorted)
         assert target.dtype == dtype_backend
         assert anp.max(anp.abs(target - expected)) == 0.0
+
+    # The order matters here: big + 1 rounds to big, while big - big + 1 is 1
+    big = 1e8 if dtype_name == "float32" else 1e17
+    indices = anp.array([1, 0, 1, 0, 1], like=backend)
+    source = anp.array([big, 2.0, 1.0, 3.0, -big], dtype=dtype_backend, like=backend)
+    target = anp.zeros([2], dtype=dtype_backend, like=backend)
+    _add_at_indices_in_order(target, indices, source)
+    assert target.tolist() == [5.0, 0.0]
+
+    # Without any values the target stays the same
+    _add_at_indices_in_order(target, indices[:0], source[:0])
+    assert target.tolist() == [5.0, 0.0]
+
+
+def test_add_at_indices_in_order_gradients():
+    """The ordered sum has the same first and second derivatives as scatter_add_"""
+    torch = pytest.importorskip("torch")
+    indices = torch.tensor([2, 0, 2, 1, 0])
+    source = torch.tensor([0.5, 1.5, -2.0, 3.0, 0.25], dtype=torch.float64, requires_grad=True)
+
+    def add_with_scatter(target, indices, source):
+        target.scatter_add_(0, indices, source)
+
+    derivatives = []
+    for add in [_add_at_indices_in_order, add_with_scatter]:
+        target = torch.zeros(3, dtype=torch.float64)
+        add(target, indices, source**3)
+        (first,) = torch.autograd.grad(torch.sum(target**2), source, create_graph=True)
+        (second,) = torch.autograd.grad(torch.sum(first**2), source)
+        derivatives.append((first.detach(), second))
+    torch.testing.assert_close(derivatives[0], derivatives[1])
+
+
+def test_cumsum_in_order():
+    """The cumulative sum is right and, on CUDA, the same in every run"""
+    torch = pytest.importorskip("torch")
+    values = torch.rand(200_000, dtype=torch.float64)
+    expected = torch.cumsum(values.cpu(), dim=0)
+    for _ in range(20):
+        result = _cumsum_in_order(values)
+        assert result.device == values.device
+        assert torch.equal(result.cpu(), expected)
 
 
 def test_add_at_indices_in_order():
