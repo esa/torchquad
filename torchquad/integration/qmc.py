@@ -341,12 +341,16 @@ class Lattice:
         points = anp.astype(mod, dtype) / number_of_points
 
         if self._shift:
-            # torch_save_state gives the shift its own generator; without it
-            # RNG seeds PyTorch's global generator, which would disturb every
-            # unrelated random draw in the caller's program.
-            shift_values = RNG(
-                backend=self._backend, seed=self._seed, torch_save_state=True
-            ).uniform([dim], dtype)
+            if self._backend == "torch":
+                import torch
+
+                # CPU and CUDA generators use different random streams. Drawing
+                # on the CPU gives a seed the same shift on every device.
+                with torch.device("cpu"):
+                    shift_values = self._draw_shift(dim, dtype)
+                shift_values = shift_values.to(points.device)
+            else:
+                shift_values = self._draw_shift(dim, dtype)
             points = (points + shift_values[None, :]) % 1.0
 
         if self._tent:
@@ -359,6 +363,22 @@ class Lattice:
             points = 1.0 - anp.abs(2.0 * points - 1.0)
 
         return points
+
+    def _draw_shift(self, dim, dtype):
+        """Draw the random shift, one value per dimension.
+
+        Args:
+            dim (int): Dimensionality of the points.
+            dtype (backend dtype): Floating-point dtype of the shift.
+
+        Returns:
+            backend tensor: ``[dim]`` values in ``[0, 1)``.
+        """
+        # torch_save_state gives the shift its own generator; without it
+        # RNG seeds PyTorch's global generator, which would disturb every
+        # unrelated random draw in the caller's program.
+        rng = RNG(backend=self._backend, seed=self._seed, torch_save_state=True)
+        return rng.uniform([dim], dtype)
 
 
 def _first_n_primes(n):

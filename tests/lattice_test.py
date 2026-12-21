@@ -343,6 +343,20 @@ def test_lattice_different_seeds_give_different_shifts():
     )
 
 
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_lattice_cpu_cuda_use_same_shift(dtype):
+    """A seed must give the same shift on the CPU and on CUDA (#282)."""
+    lattice = Lattice(backend="torch", seed=123, shift=True)
+    with torch.device("cpu"):
+        cpu = lattice.uniform([1024, 4], dtype)
+    assert cpu.device.type == "cpu"
+    if torch.cuda.is_available():
+        with torch.device("cuda"):
+            gpu = lattice.uniform([1024, 4], dtype)
+        assert gpu.device.type == "cuda"
+        torch.testing.assert_close(gpu.cpu(), cpu, rtol=0, atol=torch.finfo(dtype).eps)
+
+
 def test_lattice_seed_ignored_when_shift_false():
     """When shift=False, the seed argument must have no effect: unshifted
     lattice points depend only on N and dim, never on the seed."""
