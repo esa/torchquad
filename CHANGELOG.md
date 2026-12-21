@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Uniform Newton-Cotes grids compute their spacing from the domain bounds and
   point counts, avoiding incorrect integral scaling when the first two grid
   coordinates round to the same value or to an inaccurate distance.
+- `get_jit_compiled_integrate` works with PyTorch 2.16, which removed
+  `torch.jit.trace`; it raised an `AttributeError` for every integrator there.
+  It now uses `torch.export` on that version. Older PyTorch versions still use
+  `torch.jit.trace`, so nothing changes for them.
 
 ## [0.7.0] - 2026-11-12
 

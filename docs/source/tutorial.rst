@@ -731,9 +731,8 @@ we can JIT-compile the performance-relevant parts of the integrate method:
     for integration_domain in domains:
         t0 = time.perf_counter()
         if integrate_compiled is None:
-            integrate_compiled = torch.jit.trace(
-                lambda dom: integrator.integrate(example_integrand, dim, N, dom),
-                (integration_domain,),
+            integrate_compiled = torch.compile(
+                lambda dom: integrator.integrate(example_integrand, dim, N, dom)
             )
         integrate_compiled(integration_domain)
         times_compiled_all.append(time.perf_counter() - t0)
@@ -749,8 +748,9 @@ we can JIT-compile the performance-relevant parts of the integrate method:
 
 This code shows two ways of compiling the integration.
 In the first case, we use ``integrator.get_jit_compiled_integrate``,
-which internally uses ``torch.jit.trace`` to compile performance-relevant code
-parts except the integrand evaluation.
+which internally uses ``torch.export`` (``torch.jit.trace`` before PyTorch 2.16,
+which removed it) to compile performance-relevant code parts except the
+integrand evaluation.
 In the second case we directly compile ``integrator.integrate``.
 The function created in the first case may be a bit slower,
 but it works even if the integrand cannot be compiled and we can re-use it
@@ -761,7 +761,7 @@ following iterations the previously compiled functions are re-used.
 With JAX and Tensorflow it is also possible to compile the integration.
 In comparison to compilation with PyTorch,
 we would need to use ``jax.jit`` or ``tf.function`` instead of
-``torch.jit.trace`` to compile the whole integrate method.
+``torch.compile`` to compile the whole integrate method.
 ``get_jit_compiled_integrate`` automatically uses the compilation function
 which fits to the numerical backend.
 There is a special case with JAX and MonteCarlo:
