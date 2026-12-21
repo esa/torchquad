@@ -325,6 +325,10 @@ def _is_compiling(x):
     if backend == "torch":
         import torch
 
+        # torch.compiler.is_exporting() is unavailable in older PyTorch versions,
+        # where torchquad compiles with torch.jit.trace
+        if hasattr(torch.compiler, "is_exporting") and torch.compiler.is_exporting():
+            return True
         if hasattr(torch.jit, "is_tracing"):
             # We ignore torch.jit.is_scripting() since we do not support
             # compilation to TorchScript
@@ -341,16 +345,52 @@ def _is_compiling(x):
     return False
 
 
-def _torch_trace_without_warnings(*args, **kwargs):
-    """Execute `torch.jit.trace` on the passed arguments and hide tracer warnings
+def _torch_export(function, example_inputs):
+    """Record a function with `torch.export`, the successor of `torch.jit.trace`
+
+    Args:
+        function (function): Function to record; it may only take tensors
+        example_inputs (tuple of torch tensors): Inputs which fix the shapes and dtypes
+
+    Returns:
+        torch.nn.Module: Module which executes the recorded operations
+    """
+    import torch
+
+    # torch.export accepts only modules
+    class FunctionModule(torch.nn.Module):
+        def forward(self, *inputs):
+            return function(*inputs)
+
+    # strict=False runs the function in the Python interpreter, as torch.jit.trace
+    # did. The strict mode analyses bytecode and rejects autoray's dispatch.
+    return torch.export.export(FunctionModule(), example_inputs, strict=False).module()
+
+
+def _torch_trace_without_warnings(function, example_inputs, check_trace=True):
+    """Compile a function with PyTorch and hide tracer warnings
 
     PyTorch can show warnings about traces being potentially incorrect because
     the Python3 control flow is not completely recorded.
     This function can be used to hide the warnings in situations where they are
     false positives.
+
+    PyTorch 2.16 removed `torch.jit.trace`, so `torch.export` replaces it there.
+    Older versions keep `torch.jit.trace` so that nothing changes for them.
+
+    Args:
+        function (function): Function to compile; it may only take tensors
+        example_inputs (tuple of torch tensors): Inputs which fix the shapes and dtypes
+        check_trace (bool, optional): Whether `torch.jit.trace` compares the traced function to the original one. Set this to False for non-deterministic functions. Defaults to True.
+
+    Returns:
+        function: The compiled function
     """
     import torch
 
+    if not hasattr(torch.jit, "trace"):
+        return _torch_export(function, example_inputs)
+
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)
-        return torch.jit.trace(*args, **kwargs)
+        return torch.jit.trace(function, example_inputs, check_trace=check_trace)
