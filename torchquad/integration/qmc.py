@@ -459,9 +459,11 @@ class Halton:
           same number of points, and sharing a single m (driven by the
           smallest base) would inject spurious scrambling noise into unused
           high-order digit positions of the other dimensions.
-        - On the ``torch`` backend the points are generated directly on the
-          default device, with no NumPy round-trip. The other backends
-          generate them with SciPy on the CPU and convert.
+        - On the ``torch`` backend the digits are generated on the default
+          device. The continuous tail shift uses a CPU generator, so a fixed
+          seed uses the same random shifts on CPU and CUDA (subject to
+          floating-point rounding). The other backends generate points with
+          SciPy on the CPU and convert.
         - Floating-point caveat: coordinates equal to k / base^m are not
           always exactly representable in float64 when base != 2 (e.g.
           46/729 does not round-trip exactly through float64). This can
@@ -515,9 +517,8 @@ class Halton:
         number_of_points, dim = int(size[0]), int(size[1])
 
         if self._backend == "torch":
-            # Points are generated directly on the current default device
-            # (e.g. CUDA), matching what torch.rand does in RNG -- no CPU
-            # round-trip needed here (unlike SobolEngine).
+            # Construct the digit sequence on the default device. Only the
+            # scalar tail shift for each dimension is generated on the CPU.
             import torch
 
             device = torch.empty(0).device
@@ -575,12 +576,14 @@ class Halton:
                 col = acc.to(torch.float64) / (base**m_j)
 
                 if self._scramble:
-                    tail_generator = torch.Generator(device=device)
+                    # CPU and CUDA generators use different random streams.
+                    # Keep the existing CPU stream and transfer just one scalar.
+                    tail_generator = torch.Generator(device="cpu")
                     tail_seed = (seed * 1000003 + j * 97 + m_j) & 0x7FFFFFFF
                     tail_generator.manual_seed(tail_seed)
                     tail = torch.rand(
-                        1, generator=tail_generator, device=device, dtype=torch.float64
-                    )
+                        1, generator=tail_generator, device="cpu", dtype=torch.float64
+                    ).to(device)
                     col = col + tail / (base**m_j)
 
                 columns.append(col)

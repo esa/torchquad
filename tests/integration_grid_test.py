@@ -1,9 +1,6 @@
-import sys
 from math import prod
 
 import pytest
-
-sys.path.append("../")
 
 import autoray as ar
 from autoray import numpy as anp

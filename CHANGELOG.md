@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The contributing guide now explains how to run the test suite: single files
+  and tests, skipped backends, GPU memory settings and CPU-only runs. Its setup
+  steps use `environment_all_backends.yml` and an editable install, since the
+  base `environment.yml` installs no numerical backend. The last test file that
+  imported torchquad through `sys.path.append` now uses the installed package
+  (#144).
+
 ### Fixed
 - `GaussLegendre` and `Gaussian` compute in the precision of the integration
   domain. With a float32 domain or a float32 global precision, their nodes,
@@ -14,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weights come from NumPy in float64. They are still computed in float64 and
   then cast, so float32 results now differ from 0.7.0 by float32 rounding
   (#279).
+- Uniform Newton-Cotes grids compute their spacing from the domain bounds and
+  point counts, avoiding incorrect integral scaling when the first two grid
+  coordinates round to the same value or to an inaccurate distance.
+- `get_jit_compiled_integrate` works with PyTorch 2.16, which removed
+  `torch.jit.trace`; it raised an `AttributeError` for every integrator there.
+  It now uses `torch.export` on that version. Older PyTorch versions still use
+  `torch.jit.trace`, so nothing changes for them.
+- Seeded PyTorch Halton sampling now uses the same continuous tail shifts on CPU
+  and CUDA. The existing CPU sequence is unchanged (#282).
 
 ## [0.7.0] - 2026-11-12
 
