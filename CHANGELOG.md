@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Seeded PyTorch Halton sampling now uses the same continuous tail shifts on CPU
   and CUDA. The CPU sequence is unchanged; seeded, scrambled points on CUDA differ
   from 0.7.0 by up to about 5e-5 (#282).
+- Seeded PyTorch `Lattice` sampling uses the same random shift on CPU and CUDA.
+  CPU points are unchanged; seeded CUDA points differ from 0.7.0 (#282).
 
 ## [0.7.0] - 2026-11-12
 
