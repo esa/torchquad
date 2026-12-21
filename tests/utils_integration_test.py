@@ -229,7 +229,12 @@ def _run_is_compiling_tests(dtype_name, backend):
 
         jax.jit(check_compiling)(x)
     elif backend == "torch":
-        _torch_record_function(check_compiling, (x,))(x)
+        import torch
+
+        # Either setting of check_trace makes one of the two recording methods also
+        # execute the function normally, where check_compiling would fail.
+        check_trace = not hasattr(torch.jit, "trace")
+        _torch_record_function(check_compiling, (x,), check_trace=check_trace)(x)
     elif backend == "tensorflow":
         import tensorflow as tf
 
