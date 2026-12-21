@@ -26,7 +26,7 @@ c. Set up the environment. ``environment_all_backends.yml`` creates a conda envi
       conda activate torchquad
       pip install -e ".[dev]"
 
-   Without conda, ``pip install -e ".[dev,all]"`` installs the same. For GPU builds of the backends, see :ref:`installation`.
+   Without conda, ``pip install -e ".[dev,docs,all]"`` installs the same backends and tools. On Linux it installs the CUDA build of PyTorch; for the CPU build, first run ``pip install torch --index-url https://download.pytorch.org/whl/cpu``. For GPU builds of the backends, see :ref:`installation`.
 
 Once the installation is done, then you are ready to contribute. 
 Please note that PRs should be created from and into the ``develop`` branch. For each release the develop branch is merged into main.
@@ -55,7 +55,8 @@ They import the installed package, so install *torchquad* in editable mode first
    pytest trapezoid_test.py                         # one file
    pytest trapezoid_test.py::test_integrate_torch   # one test
 
-Tests for a backend that is not installed are skipped, and ``pytest -ra`` lists every skip with its reason.
+PyTorch is always required, because several test files import it directly.
+Most tests for JAX or TensorFlow are skipped if the backend is not installed, and ``pytest -ra`` lists every skip with its reason; ``utils_integration_test.py`` shows a warning instead.
 CI installs all four backends and treats any skip as an error (``--error-for-skips``), so install all of them before opening a pull request.
 
 On a GPU machine the backends are imported one after another in the same process, and JAX and TensorFlow reserve most of the GPU memory by default.
