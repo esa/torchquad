@@ -387,7 +387,18 @@ def _is_compiling(x):
     """
     backend = infer_backend(x)
     if backend == "jax":
-        return any(nam in type(x).__name__ for nam in ["Jaxpr", "JVPTracer"])
+        import jax
+
+        if not isinstance(x, jax.core.Tracer):
+            return False
+        # A tracer has a value under a plain jax.grad, but not under jax.jit or
+        # jax.vmap, however they are nested. Asking for the value tells them apart
+        # without relying on the tracers' class names, which differ between versions.
+        try:
+            bool((x == x).all())
+        except jax.errors.ConcretizationTypeError:
+            return True
+        return False
     if backend == "torch":
         import torch
 

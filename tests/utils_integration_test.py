@@ -304,6 +304,14 @@ def _run_is_compiling_tests(dtype_name, backend):
         import jax
 
         jax.jit(check_compiling)(x)
+        jax.vmap(check_compiling)(x)
+        jax.jit(jax.grad(lambda x: check_compiling(x).sum()))(x)
+
+        def check_not_compiling(x):
+            assert not _is_compiling(x), "A plain jax.grad does not compile"
+            return x.sum()
+
+        jax.grad(check_not_compiling)(x)
     elif backend == "torch":
         import torch
 

@@ -136,7 +136,7 @@ class GridIntegrator(BaseIntegrator):
 
         # During compilation the integral is a symbolic placeholder without a value,
         # and the record would appear once per compilation instead of once per call.
-        # This does not cover other JAX transformations such as grad and vmap.
+        # This does not cover a plain jax.grad, where the integral has a value.
         if not _is_compiling(result):
             logger.opt(lazy=True).info("Computed integral: {result}", result=lambda: str(result))
         return result

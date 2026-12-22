@@ -13,9 +13,9 @@ This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes
 precision and reproducibility bugs. It adds no public API.
 
 **Some numerical results change**, each described below: `GaussLegendre` and
-`Gaussian` in float32 (PyTorch's default), the Newton-Cotes rules by floating-point rounding (and by
-more where the grid spacing was wrong), and seeded `VEGAS`, `Halton` and
-`Lattice` on CUDA. Seeded results on the CPU are unchanged.
+`Gaussian` in float32 (PyTorch's default), the Newton-Cotes rules by
+floating-point rounding (and by more where the grid spacing was wrong), and
+seeded `VEGAS`, `Halton` and `Lattice` on CUDA. Seeded results on the CPU are unchanged.
 
 ### Changed
 - The contributing guide now explains how to run the test suite: single files
@@ -52,6 +52,9 @@ more where the grid spacing was wrong), and seeded `VEGAS`, `Halton` and
   It now uses `torch.export` on that version, which gives the same results,
   seeded `MonteCarlo` included, but does not make the integration faster. Older
   PyTorch versions still use `torch.jit.trace`, so nothing changes for them (#291).
+- `jax.jit(jax.grad(...))` and `jax.vmap` with respect to the integration domain
+  work. The former raised a `TracerBoolConversionError` with recent JAX versions,
+  the latter with all versions.
 - With logging switched on, the JIT-compiled integrate functions no longer log
   a "Computed integral" record for a traced result: JAX printed a tracer and
   TensorFlow a graph tensor under loguru's own module name, so a host's
