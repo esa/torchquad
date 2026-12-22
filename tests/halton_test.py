@@ -341,6 +341,60 @@ def test_halton_n1_scrambled_distribution_is_continuous():
     )
 
 
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("n, dim", [(1, 1), (777, 4)])
+def test_halton_cpu_cuda_use_same_scrambled_tail(dtype, n, dim):
+    """A seed must give the same tail shifts on CPU and CUDA."""
+    sampler = Halton(backend="torch", seed=123, scramble=True)
+    with torch.device("cpu"):
+        state = torch.get_rng_state().clone()
+        cpu = sampler.uniform([n, dim], dtype)
+        assert torch.equal(cpu, sampler.uniform([n, dim], dtype))
+        assert torch.equal(state, torch.get_rng_state())
+
+    assert cpu.device.type == "cpu"
+    if torch.cuda.is_available():
+        with torch.device("cuda"):
+            gpu = sampler.uniform([n, dim], dtype)
+        assert gpu.device.type == "cuda"
+        # Allow for hardware-specific floating-point rounding, not different
+        # random shifts.
+        torch.testing.assert_close(gpu.cpu(), cpu, rtol=0, atol=torch.finfo(dtype).eps)
+
+
+def test_halton_draws_tail_on_cpu_for_every_device(monkeypatch):
+    """The tail shift must come from a CPU generator whatever the default device is.
+
+    The meta device stands in for CUDA, so that this also fails without a GPU
+    if the shift is drawn on the default device again (#282).
+    """
+    devices = []
+    rand = torch.rand
+
+    def recording_rand(*args, **kwargs):
+        devices.append(kwargs["generator"].device.type)
+        return rand(*args, **kwargs)
+
+    monkeypatch.setattr(torch, "rand", recording_rand)
+    with torch.device("meta"):
+        points = Halton(backend="torch", seed=123).uniform([8, 2], torch.float64)
+    assert devices == ["cpu", "cpu"]
+    assert points.device.type == "meta"
+
+
+def test_halton_seeded_cpu_points_are_pinned():
+    """Seeded points must stay those of torchquad 0.7.0, which generated these values."""
+    expected = [
+        [0.9997340437013172, 0.2578466023139434, 0.2732275483006641],
+        [0.24973404370131722, 0.5911799356472767, 0.4732275483006641],
+        [0.7497340437013172, 0.92451326898061, 0.673227548300664],
+    ]
+    with torch.device("cpu"):
+        points = Halton(backend="torch", seed=123).uniform([3, 3], torch.float64)
+    expected = torch.tensor(expected, dtype=torch.float64, device="cpu")
+    torch.testing.assert_close(points, expected, rtol=0, atol=1e-15)
+
+
 if __name__ == "__main__":
     from torchquad.utils.set_up_backend import set_up_backend
 

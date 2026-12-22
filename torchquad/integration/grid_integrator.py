@@ -5,8 +5,9 @@ from ..utils.library_logger import logger
 from .base_integrator import BaseIntegrator
 from .integration_grid import IntegrationGrid, _per_dimension_counts, grid_func
 from .utils import (
+    _is_compiling,
     _setup_integration_domain,
-    _torch_trace_without_warnings,
+    _torch_record_function,
     expand_func_values_and_squeeze_integral,
 )
 
@@ -30,6 +31,25 @@ class GridIntegrator(BaseIntegrator):
 
     def _weights(self, N, dim, backend, requires_grad=False):
         return None
+
+    def _weights_in_grid_precision(self, n_per_dim, dim, grid_points):
+        """Return the rule's weights in the precision of the grid points.
+
+        Rules such as Gaussian compute their weights in float64, which would
+        otherwise promote a float32 integration to float64.
+
+        Args:
+            n_per_dim (int or sequence of int): Number of grid points per dimension.
+            dim (int): Dimensionality of the integration domain.
+            grid_points (backend tensor): Points at which the integrand is evaluated.
+
+        Returns:
+            backend tensor or None: The weights, or None if the rule has none.
+        """
+        weights = self._weights(n_per_dim, dim, infer_backend(grid_points))
+        if weights is None:
+            return None
+        return astype(weights, get_dtype_name(grid_points))
 
     def integrate(self, fn, dim, N, integration_domain, backend, args=None):
         """Integrate the passed function on the passed domain using a Composite Newton Cotes rule.
@@ -64,7 +84,10 @@ class GridIntegrator(BaseIntegrator):
 
         logger.debug("Evaluating integrand on the grid.")
         function_values, num_points = self.evaluate_integrand(
-            fn, grid_points, weights=self._weights(n_per_dim, dim, backend), args=args
+            fn,
+            grid_points,
+            weights=self._weights_in_grid_precision(n_per_dim, dim, grid_points),
+            args=args,
         )
         self._nr_of_fevals = num_points
 
@@ -110,7 +133,11 @@ class GridIntegrator(BaseIntegrator):
 
         result = self._apply_composite_rule(reshaped_function_values, dim, hs, integration_domain)
 
-        logger.opt(lazy=True).info("Computed integral: {result}", result=lambda: str(result))
+        # During compilation the integral is a symbolic placeholder without a value,
+        # and the record would appear once per compilation instead of once per call.
+        # This does not cover other JAX transformations such as grad and vmap.
+        if not _is_compiling(result):
+            logger.opt(lazy=True).info("Computed integral: {result}", result=lambda: str(result))
         return result
 
     def calculate_grid(
@@ -236,7 +263,9 @@ class GridIntegrator(BaseIntegrator):
                     else:
                         n_per_dim = tuple(int(count) for count in n_per_dim)
                 function_values, _ = self.evaluate_integrand(
-                    fn, grid_points, weights=self._weights(n_per_dim, dim, backend)
+                    fn,
+                    grid_points,
+                    weights=self._weights_in_grid_precision(n_per_dim, dim, grid_points),
                 )
                 return jit_calculate_result(function_values, dim, n_per_dim, hs, integration_domain)
 
@@ -244,7 +273,7 @@ class GridIntegrator(BaseIntegrator):
 
         elif backend == "torch":
             # Torch requires explicit tracing with example inputs.
-            def do_compile(example_integrand):
+            def do_compile(example_integrand, integration_domain):
                 # Define traceable first and third steps
                 def step1(integration_domain):
                     grid_points, hs, n_per_dim = self.calculate_grid(N, integration_domain)
@@ -259,7 +288,7 @@ class GridIntegrator(BaseIntegrator):
                     )
 
                 # Trace the first step
-                step1 = _torch_trace_without_warnings(step1, (integration_domain,))
+                step1 = _torch_record_function(step1, (integration_domain,))
 
                 # Get example input for the third step
                 grid_points, hs, n_per_dim = step1(integration_domain)
@@ -268,19 +297,19 @@ class GridIntegrator(BaseIntegrator):
                 function_values, _ = self.evaluate_integrand(
                     example_integrand,
                     grid_points,
-                    weights=self._weights(n_per_dim, dim, backend),
+                    weights=self._weights_in_grid_precision(n_per_dim, dim, grid_points),
                 )
 
                 # Trace the third step
-                step3 = _torch_trace_without_warnings(
-                    step3, (function_values, hs, integration_domain)
-                )
+                step3 = _torch_record_function(step3, (function_values, hs, integration_domain))
 
                 # Define a compiled integrate function
                 def compiled_integrate(fn, integration_domain):
                     grid_points, hs, _ = step1(integration_domain)
                     function_values, _ = self.evaluate_integrand(
-                        fn, grid_points, weights=self._weights(n_per_dim, dim, backend)
+                        fn,
+                        grid_points,
+                        weights=self._weights_in_grid_precision(n_per_dim, dim, grid_points),
                     )
                     result = step3(function_values, hs, integration_domain)
                     return result
@@ -288,13 +317,20 @@ class GridIntegrator(BaseIntegrator):
                 return compiled_integrate
 
             # Do the compilation when the returned function is executed the
-            # first time
-            compiled_func = [None]
+            # first time with a domain of a given precision. The recorded steps
+            # have a fixed precision, so another one needs its own compilation.
+            compiled_funcs = {}
+            example_domain = integration_domain
 
             def lazy_compiled_integrate(fn, integration_domain):
-                if compiled_func[0] is None:
-                    compiled_func[0] = do_compile(fn)
-                return compiled_func[0](fn, integration_domain)
+                dtype = integration_domain.dtype
+                if dtype not in compiled_funcs:
+                    example = example_domain
+                    if example.dtype != dtype:
+                        example = example.detach().to(dtype)
+                        example.requires_grad_(example_domain.requires_grad)
+                    compiled_funcs[dtype] = do_compile(fn, example)
+                return compiled_funcs[dtype](fn, integration_domain)
 
             return lazy_compiled_integrate
 

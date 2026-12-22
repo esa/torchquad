@@ -3,7 +3,7 @@ from autoray import astype, to_backend_dtype
 from ..utils.library_logger import logger
 import warnings
 
-from .utils import _add_at_indices
+from .utils import _add_at_indices, _cumsum_in_order
 
 
 class VEGASMap:
@@ -208,7 +208,7 @@ class VEGASMap:
             # with float32 precision is too inaccurate which leads to wrong
             # indices, so cast to float64 here.
             delta_d_multiples = astype(
-                anp.cumsum(astype(smoothed_weights[i, :-1], "float64"), axis=0) / delta_d,
+                _cumsum_in_order(astype(smoothed_weights[i, :-1], "float64")) / delta_d,
                 "int64",
             )
             # For each number of delta_d multiples in {0, 1, …, N_intervals},
@@ -223,14 +223,16 @@ class VEGASMap:
                 is_sorted=True,
             )
             val_sw_per_dw = anp.zeros([self.N_intervals + 1], dtype=self.dtype, like=delta_d)
-            _add_at_indices(val_sw_per_dw, delta_d_multiples, smoothed_weights[i], is_sorted=True)
+            _add_at_indices(
+                val_sw_per_dw, delta_d_multiples, smoothed_weights[i, :-1], is_sorted=True
+            )
             # The cumulative sum of the number of smoothed weights per delta_d
             # multiple determines the old inner edges indices for the new inner
             # edges calculation
             indices = anp.cumsum(num_sw_per_dw[:-2], axis=0)
             # d_accu_i is used for the interpolation in the new inner edges
             # calculation when adding it to the old inner edges
-            d_accu_i = anp.cumsum(delta_d - val_sw_per_dw[:-2], axis=0)
+            d_accu_i = _cumsum_in_order(delta_d - val_sw_per_dw[:-2])
 
             # EQ 22
             self.x_edges[i][1:-1] = (

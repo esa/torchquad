@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GaussLobattoLegendre` includes both endpoints of each integration interval.
+  With `n` nodes per axis it integrates polynomials through degree `2n - 3`
+  exactly along that axis (#285).
+
+### Changed
+- The contributing guide now explains how to run the test suite: single files
+  and tests, skipped backends, GPU memory settings and CPU-only runs. Its setup
+  steps use `environment_all_backends.yml` and an editable install, since the
+  base `environment.yml` installs no numerical backend. The last test file that
+  imported torchquad through `sys.path.append` now uses the installed package
+  (#144).
+
+### Fixed
+- `GaussLegendre` and `Gaussian` compute in the precision of the integration
+  domain. With a float32 domain or a float32 global precision, their nodes,
+  weights, sample points and results were float64, because the nodes and
+  weights come from NumPy in float64. They are still computed in float64 and
+  then cast, so float32 results now differ from 0.7.0 by float32 rounding
+  (#279).
+- The PyTorch function from `get_jit_compiled_integrate` of the grid-based
+  integrators follows the precision of the domain it is called with, not that of
+  the domain it was compiled for (#283).
+- Uniform Newton-Cotes grids compute their spacing from the domain bounds and
+  point counts, avoiding incorrect integral scaling when the first two grid
+  coordinates round to the same value or to an inaccurate distance. On other
+  domains, results can change by floating-point rounding (#286).
+- `VEGAS` now reproduces bit for bit for a fixed seed on CUDA devices, as on the CPU.
+  Its map and stratification sums no longer use CUDA atomic additions or CUDA
+  cumulative sums, whose order changed between runs. Seeded results on CUDA differ
+  from 0.7.0; CPU results are unchanged (#278).
+- `get_jit_compiled_integrate` works with PyTorch 2.16, which removed
+  `torch.jit.trace`; it raised an `AttributeError` for every integrator there.
+  It now uses `torch.export` on that version, which gives the same results,
+  seeded `MonteCarlo` included, but does not make the integration faster. Older
+  PyTorch versions still use `torch.jit.trace`, so nothing changes for them (#291).
+- With logging switched on, the JIT-compiled integrate functions no longer log
+  a "Computed integral" record for a traced result: JAX printed a tracer and
+  TensorFlow a graph tensor under loguru's own module name, so a host's
+  `logger.disable("torchquad")` did not silence it. While PyTorch
+  records a function, torchquad drops all records below WARNING, which used to
+  appear once per trace (#281).
+- Seeded PyTorch Halton sampling now uses the same continuous tail shifts on CPU
+  and CUDA. The CPU sequence is unchanged; seeded, scrambled points on CUDA differ
+  from 0.7.0 by up to about 5e-5 (#282).
+- Seeded PyTorch `Lattice` sampling uses the same random shift on CPU and CUDA.
+  CPU points are unchanged; seeded CUDA points differ from 0.7.0 (#282).
+
 ## [0.7.0] - 2026-11-12
 
 This release adds three samplers for `MonteCarlo` and per-dimension grid sizes,

@@ -1,4 +1,5 @@
 import numpy
+from autoray import astype, get_dtype_name
 from autoray import numpy as anp
 from scipy.special import eval_legendre, roots_jacobi
 
@@ -70,7 +71,7 @@ class Gaussian(GridIntegrator):
             requires_grad (bool, optional): whether the returned weights should track gradients (torch only). Defaults to False.
 
         Returns:
-            backend tensor: the weights
+            backend tensor: the weights, in the precision of the root function (float64 for NumPy and SciPy functions). Callers cast them to the precision of the grid.
         """
         counts = [N] * dim if isinstance(N, int) else list(N)
         weights = [
@@ -91,7 +92,7 @@ class Gaussian(GridIntegrator):
             requires_grad (bool, optional): whether the returned roots should track gradients (torch only). Defaults to False.
 
         Returns:
-            backend tensor: the roots
+            backend tensor: the roots, in the precision of the root function (float64 for NumPy and SciPy functions). Callers cast them to the precision of the integration domain.
         """
         roots = anp.array(self._cached_points_and_weights(N)[0], like=backend)
         if requires_grad:
@@ -105,7 +106,11 @@ class Gaussian(GridIntegrator):
         """
 
         def f(integration_domain, N, requires_grad, backend=None):
-            return self._resize_roots(integration_domain, self._roots(N, backend, requires_grad))
+            # NumPy computes the roots in float64, whatever the precision of the domain.
+            # Casting here leaves the signature of _roots, which subclasses use, unchanged.
+            roots = self._roots(N, backend, requires_grad)
+            roots = astype(roots, get_dtype_name(integration_domain))
+            return self._resize_roots(integration_domain, roots)
 
         return f
 
@@ -190,7 +195,7 @@ class GaussLegendre(Gaussian):
     >>> gl=torchquad.GaussLegendre()
     >>> integral = gl.integrate(lambda x:np.sin(x), dim=1, N=101, integration_domain=[[0,5]]) #integral from 0 to 5 of np.sin(x)
     >>> integral  # analytic result = 1-np.cos(5)
-    tensor(0.7163, dtype=torch.float64)"""
+    tensor(0.7163)"""
 
     def __init__(self):
         super().__init__()

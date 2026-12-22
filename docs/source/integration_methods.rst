@@ -81,7 +81,6 @@ Gaussian Quadrature
    :members: integrate
    :noindex:
 
-Gauss-Lobatto-Legendre
-----------------------
-
 .. autoclass:: torchquad.GaussLobattoLegendre
+   :members: integrate
+   :noindex:

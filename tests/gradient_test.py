@@ -7,7 +7,7 @@ from torchquad.integration.monte_carlo import MonteCarlo
 from torchquad.integration.trapezoid import Trapezoid
 from torchquad.integration.simpson import Simpson
 from torchquad.integration.boole import Boole
-from torchquad.integration.gaussian import GaussLegendre
+from torchquad.integration.gaussian import GaussLegendre, GaussLobattoLegendre
 
 from helper_functions import setup_test_for_backend
 
@@ -194,6 +194,7 @@ def _run_gradient_tests(backend, dtype_name):
         # is bad at: it is spectrally accurate on the smooth exponential at any of
         # these N, but only O(N^-2) on |x|.
         (GaussLegendre(), 499, 81),
+        (GaussLobattoLegendre(), 499, 81),
     ]
     for integrator, N_1d, N_2d in integrators:
         integrator_name = type(integrator).__name__

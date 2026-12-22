@@ -1,7 +1,12 @@
+import math
+
 import pytest
-from autoray import numpy as anp, to_backend_dtype, to_numpy
+import scipy.special
+import torch
+from autoray import numpy as anp, get_dtype_name, to_backend_dtype, to_numpy
 
 import torchquad.integration.gaussian as gaussian_module
+from torchquad import Trapezoid
 from torchquad.integration.gaussian import (
     MAX_NODES_PER_DIMENSION,
     GaussLegendre,
@@ -173,6 +178,85 @@ def _run_default_jit_factory_tests(backend, _precision):
     assert callable(GaussLegendre().get_jit_compiled_integrate(dim=1, backend=backend))
 
 
+def _float32_domain(backend):
+    return anp.array([[-1.0, 1.0]], like=backend, dtype=to_backend_dtype("float32", like=backend))
+
+
+# Integral of exp over [-1, 1]; the Gaussian base class always integrates over [-1, 1].
+_EXP_INTEGRAL = math.e - 1.0 / math.e
+
+
+def _run_float32_tests(backend, _precision):
+    """A float32 domain gives float32 points and a float32 result (#279)."""
+
+    def integrand(points):
+        assert get_dtype_name(points) == "float32"
+        return anp.exp(points[:, 0])
+
+    for integrator in [Gaussian(), GaussLegendre(), GaussLobattoLegendre()]:
+        value = integrator.integrate(
+            integrand, dim=1, N=11, integration_domain=_float32_domain(backend), backend=backend
+        )
+        assert get_dtype_name(value) == "float32"
+        assert abs(float(to_numpy(value)) - _EXP_INTEGRAL) < 1e-6
+
+
+def _run_float32_jit_tests(backend, _precision):
+    """Compiled Gaussian integration keeps a float32 domain's precision (#279)."""
+    for integrator in [GaussLegendre(), GaussLobattoLegendre()]:
+        integrate = integrator.get_jit_compiled_integrate(dim=1, N=11, backend=backend)
+        for _ in range(2):
+            value = integrate(lambda points: anp.exp(points[:, 0]), _float32_domain(backend))
+            assert get_dtype_name(value) == "float32"
+            assert abs(float(to_numpy(value)) - _EXP_INTEGRAL) < 1e-6
+
+
+class _GaussHermite(Gaussian):
+    """The custom integrator of the tutorial, with nodes and weights of its own"""
+
+    def __init__(self):
+        super().__init__()
+        self._root_fn = scipy.special.roots_hermite
+
+    @staticmethod
+    def _apply_composite_rule(cur_dim_areas, dim, hs, domain):
+        for _ in range(dim):
+            cur_dim_areas = anp.sum(cur_dim_areas, axis=len(cur_dim_areas.shape) - 1)
+        return cur_dim_areas
+
+
+def _run_float32_subclass_tests(backend, _precision):
+    """Subclasses need no dtype handling of their own to keep a float32 domain's precision."""
+    value = _GaussHermite().integrate(
+        lambda points: 1.0 - points[:, 0],
+        dim=1,
+        N=20,
+        integration_domain=_float32_domain(backend),
+    )
+    assert get_dtype_name(value) == "float32"
+    assert abs(float(to_numpy(value)) - math.sqrt(math.pi)) < 1e-6
+
+
+@pytest.mark.parametrize("integrator_class", [GaussLegendre, GaussLobattoLegendre, Trapezoid])
+@pytest.mark.parametrize("compile_dtype", [torch.float32, torch.float64])
+def test_compiled_torch_follows_domain_precision(compile_dtype, integrator_class):
+    """The compiled integrator uses the precision of each domain it is called with."""
+    integrator = integrator_class()
+
+    def integrand(points):
+        return torch.exp(points[:, 0])
+
+    integrate = integrator.get_jit_compiled_integrate(
+        dim=1, N=21, integration_domain=torch.tensor([[-1.0, 1.0]], dtype=compile_dtype)
+    )
+    for dtype in [torch.float32, torch.float64, torch.float32]:
+        domain = torch.tensor([[-1.0, 1.0]], dtype=dtype)
+        value = integrate(integrand, domain)
+        expected = integrator.integrate(integrand, dim=1, N=21, integration_domain=domain)
+        assert value.dtype == dtype
+        torch.testing.assert_close(value, expected, rtol=4 * torch.finfo(dtype).eps, atol=0)
+
+
 def _run_node_limit_tests(backend, _precision):
     """Too many nodes per dimension must raise before allocating, on every backend.
 
@@ -243,6 +327,26 @@ test_default_jit_factory_tensorflow = setup_test_for_backend(
     _run_default_jit_factory_tests, "tensorflow", "float64"
 )
 
+test_float32_numpy = setup_test_for_backend(_run_float32_tests, "numpy", "float32")
+test_float32_torch = setup_test_for_backend(_run_float32_tests, "torch", "float32")
+test_float32_jax = setup_test_for_backend(_run_float32_tests, "jax", "float32")
+test_float32_tensorflow = setup_test_for_backend(_run_float32_tests, "tensorflow", "float32")
+test_float32_subclass_numpy = setup_test_for_backend(
+    _run_float32_subclass_tests, "numpy", "float32"
+)
+test_float32_subclass_torch = setup_test_for_backend(
+    _run_float32_subclass_tests, "torch", "float32"
+)
+test_float32_subclass_jax = setup_test_for_backend(_run_float32_subclass_tests, "jax", "float32")
+test_float32_subclass_tensorflow = setup_test_for_backend(
+    _run_float32_subclass_tests, "tensorflow", "float32"
+)
+test_float32_jit_torch = setup_test_for_backend(_run_float32_jit_tests, "torch", "float32")
+test_float32_jit_tensorflow = setup_test_for_backend(
+    _run_float32_jit_tests, "tensorflow", "float32"
+)
+test_float32_jit_jax = setup_test_for_backend(_run_float32_jit_tests, "jax", "float32")
+
 test_node_limit_numpy = setup_test_for_backend(_run_node_limit_tests, "numpy", "float64")
 test_node_limit_torch = setup_test_for_backend(_run_node_limit_tests, "torch", "float64")
 test_node_limit_jax = setup_test_for_backend(_run_node_limit_tests, "jax", "float64")
@@ -254,20 +358,6 @@ test_node_limit_boundary_numpy = setup_test_for_backend(
 test_node_limit_boundary_torch = setup_test_for_backend(
     _run_node_limit_boundary_tests, "torch", "float64"
 )
-
-
-if __name__ == "__main__":
-    # used to run this test individually
-    test_integrate_numpy()
-    test_integrate_torch()
-    test_integrate_jax()
-    test_integrate_tensorflow()
-    test_node_limit_numpy()
-    test_node_limit_torch()
-    test_node_limit_jax()
-    test_node_limit_tensorflow()
-    test_node_limit_boundary_numpy()
-    test_node_limit_boundary_torch()
 
 
 @pytest.mark.parametrize("n", [2, 3, 7])
@@ -317,3 +407,17 @@ test_lobatto_numpy = setup_test_for_backend(_run_lobatto_tests, "numpy", "float6
 test_lobatto_torch = setup_test_for_backend(_run_lobatto_tests, "torch", "float64")
 test_lobatto_jax = setup_test_for_backend(_run_lobatto_tests, "jax", "float64")
 test_lobatto_tensorflow = setup_test_for_backend(_run_lobatto_tests, "tensorflow", "float64")
+
+
+if __name__ == "__main__":
+    # used to run this test individually
+    test_integrate_numpy()
+    test_integrate_torch()
+    test_integrate_jax()
+    test_integrate_tensorflow()
+    test_node_limit_numpy()
+    test_node_limit_torch()
+    test_node_limit_jax()
+    test_node_limit_tensorflow()
+    test_node_limit_boundary_numpy()
+    test_node_limit_boundary_torch()

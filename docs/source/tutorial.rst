@@ -81,9 +81,9 @@ abritrary dimensionality.
 +--------------+----------------------------------------------------+------------+
 | Gaussian     | Uses orthogonal polynomials to generate a grid     | Unequal    |
 | Quadrature   | of sample points along with corresponding weights. |            |
-|              | A `GaussLegendre` implementation is provided       |            |
-|              | as is a base `Gaussian` class that can be extended |            |
-|              | e.g., to other polynomials.                        |            |
+|              | `GaussLegendre` samples only interior points.      |            |
+|              | `GaussLobattoLegendre` includes both endpoints.    |            |
+|              | Subclass `Gaussian` to use other polynomials.      |            |
 +--------------+----------------------------------------------------+------------+
 | Monte Carlo  | Randomly chooses points at which the |br|          | Random     |
 |              | integrand is evaluated                             |            |
@@ -731,9 +731,8 @@ we can JIT-compile the performance-relevant parts of the integrate method:
     for integration_domain in domains:
         t0 = time.perf_counter()
         if integrate_compiled is None:
-            integrate_compiled = torch.jit.trace(
-                lambda dom: integrator.integrate(example_integrand, dim, N, dom),
-                (integration_domain,),
+            integrate_compiled = torch.compile(
+                lambda dom: integrator.integrate(example_integrand, dim, N, dom)
             )
         integrate_compiled(integration_domain)
         times_compiled_all.append(time.perf_counter() - t0)
@@ -749,9 +748,15 @@ we can JIT-compile the performance-relevant parts of the integrate method:
 
 This code shows two ways of compiling the integration.
 In the first case, we use ``integrator.get_jit_compiled_integrate``,
-which internally uses ``torch.jit.trace`` to compile performance-relevant code
-parts except the integrand evaluation.
-In the second case we directly compile ``integrator.integrate``.
+which internally records the performance-relevant code parts except the
+integrand evaluation with ``torch.jit.trace``.
+PyTorch 2.16 removed ``torch.jit.trace``, so ``torch.export`` is used there.
+It runs the recorded operations without optimizing them, so do not expect the
+first case to be faster than the uncompiled code with that version.
+In the second case we directly compile ``integrator.integrate`` with
+``torch.compile``, which needs a C++ compiler on the CPU. It compiles as much of
+the method as it can and runs the rest, such as the check of the domain's
+bounds, in Python.
 The function created in the first case may be a bit slower,
 but it works even if the integrand cannot be compiled and we can re-use it
 with other integrand functions.
@@ -761,7 +766,7 @@ following iterations the previously compiled functions are re-used.
 With JAX and Tensorflow it is also possible to compile the integration.
 In comparison to compilation with PyTorch,
 we would need to use ``jax.jit`` or ``tf.function`` instead of
-``torch.jit.trace`` to compile the whole integrate method.
+``torch.compile`` to compile the whole integrate method.
 ``get_jit_compiled_integrate`` automatically uses the compilation function
 which fits to the numerical backend.
 There is a special case with JAX and MonteCarlo:
@@ -848,14 +853,15 @@ to the integrand as ``fn(points, *args)``:
     # equivalent to integrating lambda x: parametrized_integrand(x, 3.0, 2.0)
 
 ``args`` works with every integrator (``Trapezoid``, ``Simpson``, ``Boole``, ``GaussLegendre``,
-``MonteCarlo`` and ``VEGAS``) and defaults to ``None`` (no extra arguments).
+``GaussLobattoLegendre``, ``MonteCarlo`` and ``VEGAS``) and defaults to ``None`` (no extra arguments).
 
 Different numbers of points per dimension
 -----------------------------------------
 
-The grid-based integrators (``Trapezoid``, ``Simpson``, ``Boole`` and ``GaussLegendre``) normally
-split ``N`` evenly, using the same number of points along every dimension. If the integrand varies
-much faster along some dimensions than others, pass one point count per dimension instead:
+The grid-based integrators (``Trapezoid``, ``Simpson``, ``Boole``, ``GaussLegendre`` and
+``GaussLobattoLegendre``) normally split ``N`` evenly, using the same number of points along
+every dimension. If the integrand varies much faster along some dimensions than others,
+pass one point count per dimension instead:
 
 .. code:: python
 
@@ -1081,10 +1087,12 @@ Currently, torchquad doesn't have built-in support for parametric domains, but y
                 
             batch_size = integration_domain.shape[0]
             
-            # Get Gaussian quadrature points and weights
+            # Get Gaussian quadrature points and weights. They are float64, so
+            # cast them to the precision of the integration domain.
             N = self._adjust_N(dim=1, N=N)
             roots = self._roots(N, backend, integration_domain.requires_grad)
-            weights = self._weights(N, dim, backend)
+            roots = roots.to(integration_domain.dtype)
+            weights = self._weights(N, dim, backend).to(integration_domain.dtype)
             
             # Resize roots for all domains at once
             grid_points = self._resize_roots(integration_domain, roots)  # [batch_size, N]
@@ -1153,7 +1161,7 @@ Output:
     Results shape: torch.Size([5])
     Numerical results: tensor([ 0.3333,  2.6667,  9.0000, 21.3333, 41.6667])
     Analytical results: tensor([ 0.3333,  2.6667,  9.0000, 21.3333, 41.6667])
-    Absolute errors: tensor([9.9341e-09, 7.9473e-08, 1.7764e-14, 6.3578e-07, 1.2716e-06])
+    Absolute errors: tensor([2.9802e-08, 2.3842e-07, 0.0000e+00, 1.9073e-06, 3.8147e-06])
 
 The key advantage of this approach is that all integrals are computed in a single vectorized operation, which can provide significant speedups:
 
@@ -1426,7 +1434,7 @@ It is of course possible to extend our provided Integrators, perhaps for a speci
 .. code:: python
 
     import scipy
-    from torchquad import Gaussian
+    from torchquad import Gaussian, set_up_backend
     from autoray import numpy as anp
 
     class GaussHermite(Gaussian):
@@ -1451,6 +1459,7 @@ It is of course possible to extend our provided Integrators, perhaps for a speci
                 cur_dim_areas = anp.sum(cur_dim_areas, axis=len(cur_dim_areas.shape) - 1)
             return cur_dim_areas
 
+    set_up_backend("torch", data_type="float64")
     gh=GaussHermite()
     integral=gh.integrate(lambda x: 1-x,dim=1,N=200) #integral from -inf to inf of np.exp(-(x**2))*(1-x)
     # Computed integral was 1.7724538509055168.

@@ -174,8 +174,7 @@ class Lattice:
     points in ``[0, 1)`` as a backend tensor, so it is a drop-in replacement for
     the sampler ``MonteCarlo`` uses internally. The construction is a few lines
     of array arithmetic, dispatched across backends via ``autoray``, so it runs
-    natively on all four supported backends without any per-backend branching
-    or additional dependency.
+    natively on all four supported backends without any additional dependency.
 
     The generating vector is loaded from the file
     ``lattice-33002-1024-1048576.npz``, obtained from the *Lattice Rule
@@ -252,6 +251,9 @@ class Lattice:
           are reproducible for a fixed ``seed`` within a backend, but the
           shift itself is drawn independently per backend, so shifted points
           do not match bit-for-bit across backends.
+        - On the ``torch`` backend the shift is drawn on the CPU and moved to
+          the default device, so a fixed ``seed`` gives the same shift on CPU
+          and CUDA.
     """
 
     def __init__(self, backend, seed=None, shift=True, tent=False):
@@ -341,12 +343,16 @@ class Lattice:
         points = anp.astype(mod, dtype) / number_of_points
 
         if self._shift:
-            # torch_save_state gives the shift its own generator; without it
-            # RNG seeds PyTorch's global generator, which would disturb every
-            # unrelated random draw in the caller's program.
-            shift_values = RNG(
-                backend=self._backend, seed=self._seed, torch_save_state=True
-            ).uniform([dim], dtype)
+            if self._backend == "torch":
+                import torch
+
+                # CPU and CUDA generators use different random streams. Drawing
+                # on the CPU gives a seed the same shift on every device.
+                with torch.device("cpu"):
+                    shift_values = self._draw_shift(dim, dtype)
+                shift_values = shift_values.to(points.device)
+            else:
+                shift_values = self._draw_shift(dim, dtype)
             points = (points + shift_values[None, :]) % 1.0
 
         if self._tent:
@@ -359,6 +365,22 @@ class Lattice:
             points = 1.0 - anp.abs(2.0 * points - 1.0)
 
         return points
+
+    def _draw_shift(self, dim, dtype):
+        """Draw the random shift, one value per dimension.
+
+        Args:
+            dim (int): Dimensionality of the points.
+            dtype (backend dtype): Floating-point dtype of the shift.
+
+        Returns:
+            backend tensor: ``[dim]`` values in ``[0, 1)``.
+        """
+        # torch_save_state gives the shift its own generator; without it
+        # RNG seeds PyTorch's global generator, which would disturb every
+        # unrelated random draw in the caller's program.
+        rng = RNG(backend=self._backend, seed=self._seed, torch_save_state=True)
+        return rng.uniform([dim], dtype)
 
 
 def _first_n_primes(n):
@@ -459,9 +481,11 @@ class Halton:
           same number of points, and sharing a single m (driven by the
           smallest base) would inject spurious scrambling noise into unused
           high-order digit positions of the other dimensions.
-        - On the ``torch`` backend the points are generated directly on the
-          default device, with no NumPy round-trip. The other backends
-          generate them with SciPy on the CPU and convert.
+        - On the ``torch`` backend the digits are generated on the default
+          device. The continuous tail shift uses a CPU generator, so a fixed
+          seed uses the same random shifts on CPU and CUDA (subject to
+          floating-point rounding). The other backends generate points with
+          SciPy on the CPU and convert.
         - Floating-point caveat: coordinates equal to k / base^m are not
           always exactly representable in float64 when base != 2 (e.g.
           46/729 does not round-trip exactly through float64). This can
@@ -515,9 +539,8 @@ class Halton:
         number_of_points, dim = int(size[0]), int(size[1])
 
         if self._backend == "torch":
-            # Points are generated directly on the current default device
-            # (e.g. CUDA), matching what torch.rand does in RNG -- no CPU
-            # round-trip needed here (unlike SobolEngine).
+            # Construct the digit sequence on the default device. Only the
+            # scalar tail shift for each dimension is generated on the CPU.
             import torch
 
             device = torch.empty(0).device
@@ -575,12 +598,14 @@ class Halton:
                 col = acc.to(torch.float64) / (base**m_j)
 
                 if self._scramble:
-                    tail_generator = torch.Generator(device=device)
+                    # CPU and CUDA generators use different random streams.
+                    # Keep the existing CPU stream and transfer just one scalar.
+                    tail_generator = torch.Generator(device="cpu")
                     tail_seed = (seed * 1000003 + j * 97 + m_j) & 0x7FFFFFFF
                     tail_generator.manual_seed(tail_seed)
                     tail = torch.rand(
-                        1, generator=tail_generator, device=device, dtype=torch.float64
-                    )
+                        1, generator=tail_generator, device="cpu", dtype=torch.float64
+                    ).to(device)
                     col = col + tail / (base**m_j)
 
                 columns.append(col)

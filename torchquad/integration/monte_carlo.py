@@ -4,9 +4,10 @@ from ..utils.library_logger import logger
 
 from .base_integrator import BaseIntegrator
 from .utils import (
+    _is_compiling,
     _setup_integration_domain,
     expand_func_values_and_squeeze_integral,
-    _torch_trace_without_warnings,
+    _torch_record_function,
 )
 from .rng import RNG
 
@@ -82,7 +83,11 @@ class MonteCarlo(BaseIntegrator):
             and function_values.dtype != integral.dtype
         ):
             integral = integral.astype(function_values.dtype)
-        logger.opt(lazy=True).info("Computed integral: {result}", result=lambda: str(integral))
+        # During compilation the integral is a symbolic placeholder without a value,
+        # and the record would appear once per compilation instead of once per call.
+        # This does not cover other JAX transformations such as grad and vmap.
+        if not _is_compiling(integral):
+            logger.opt(lazy=True).info("Computed integral: {result}", result=lambda: str(integral))
         return integral
 
     def calculate_sample_points(self, N, integration_domain, seed=None, rng=None):
@@ -202,16 +207,14 @@ class MonteCarlo(BaseIntegrator):
                 step3 = self.calculate_result
 
                 # Trace the first step (which is non-deterministic)
-                step1 = _torch_trace_without_warnings(
-                    step1, (integration_domain,), check_trace=False
-                )
+                step1 = _torch_record_function(step1, (integration_domain,), check_trace=False)
 
                 # Get example input for the third step
                 sample_points = step1(integration_domain)
                 function_values, _ = self.evaluate_integrand(example_integrand, sample_points)
 
                 # Trace the third step
-                step3 = _torch_trace_without_warnings(step3, (function_values, integration_domain))
+                step3 = _torch_record_function(step3, (function_values, integration_domain))
 
                 # Define a compiled integrate function
                 def compiled_integrate(fn, integration_domain):
