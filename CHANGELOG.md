@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `GaussLegendre` and `Gaussian` compute in the precision of the integration
+  domain. With a float32 domain or a float32 global precision, their nodes,
+  weights, sample points and results were float64, because the nodes and
+  weights come from NumPy in float64. They are still computed in float64 and
+  then cast. This also affects PyTorch code that sets no precision, since float32
+  is PyTorch's default. Float32 results are therefore less accurate than before:
+  typically by about 1e-7 relative to the integral, but by much more if positive
+  and negative parts nearly cancel, and values above about 3e38 overflow. An
+  integrand that combines the points with float64 tensors may need a cast. Use a
+  float64 domain or `set_up_backend(..., data_type="float64")` to keep the
+  previous accuracy (#279).
+
 ## [0.7.1] - 2026-12-22
 
 This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes
