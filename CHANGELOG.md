@@ -13,7 +13,7 @@ This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes
 precision and reproducibility bugs. It adds no public API.
 
 **Some numerical results change**, each described below: `GaussLegendre` and
-`Gaussian` in float32, the Newton-Cotes rules by floating-point rounding (and by
+`Gaussian` in float32 (PyTorch's default), the Newton-Cotes rules by floating-point rounding (and by
 more where the grid spacing was wrong), and seeded `VEGAS`, `Halton` and
 `Lattice` on CUDA. Seeded results on the CPU are unchanged.
 
@@ -21,17 +21,21 @@ more where the grid spacing was wrong), and seeded `VEGAS`, `Halton` and
 - The contributing guide now explains how to run the test suite: single files
   and tests, skipped backends, GPU memory settings and CPU-only runs. Its setup
   steps use `environment_all_backends.yml` and an editable install, since the
-  base `environment.yml` installs no numerical backend. The last test file that
-  imported torchquad through `sys.path.append` now uses the installed package
-  (#144).
+  base `environment.yml` installs only NumPy. The last test file that imported
+  torchquad through `sys.path.append` now uses the installed package (#144).
 
 ### Fixed
 - `GaussLegendre` and `Gaussian` compute in the precision of the integration
   domain. With a float32 domain or a float32 global precision, their nodes,
   weights, sample points and results were float64, because the nodes and
   weights come from NumPy in float64. They are still computed in float64 and
-  then cast, so float32 results now differ from 0.7.0 by float32 rounding
-  (#279).
+  then cast. This also affects PyTorch code that sets no precision, since float32
+  is PyTorch's default. Float32 results are therefore less accurate than in 0.7.0:
+  typically by about 1e-7 relative to the integral, but by much more if positive
+  and negative parts nearly cancel, and values above about 3e38 overflow. An
+  integrand that combines the points with float64 tensors may need a cast. Use a
+  float64 domain or `set_up_backend(..., data_type="float64")` to get the
+  accuracy of 0.7.0 (#279).
 - The PyTorch function from `get_jit_compiled_integrate` of the grid-based
   integrators follows the precision of the domain it is called with, not that of
   the domain it was compiled for (#283).
@@ -42,7 +46,7 @@ more where the grid spacing was wrong), and seeded `VEGAS`, `Halton` and
 - `VEGAS` now reproduces bit for bit for a fixed seed on CUDA devices, as on the CPU.
   Its map and stratification sums no longer use CUDA atomic additions or CUDA
   cumulative sums, whose order changed between runs. Seeded results on CUDA differ
-  from 0.7.0; CPU results are unchanged (#278).
+  from 0.7.0, and `VEGAS` can be slower there; CPU results are unchanged (#278).
 - `get_jit_compiled_integrate` works with PyTorch 2.16, which removed
   `torch.jit.trace`; it raised an `AttributeError` for every integrator there.
   It now uses `torch.export` on that version, which gives the same results,

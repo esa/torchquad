@@ -3,7 +3,7 @@ import math
 import pytest
 import scipy.special
 import torch
-from autoray import numpy as anp, get_dtype_name, to_backend_dtype, to_numpy
+from autoray import numpy as anp, astype, get_dtype_name, to_backend_dtype, to_numpy
 
 import torchquad.integration.gaussian as gaussian_module
 from torchquad import Trapezoid
@@ -235,6 +235,51 @@ def _run_float32_subclass_tests(backend, _precision):
     assert abs(float(to_numpy(value)) - math.sqrt(math.pi)) < 1e-6
 
 
+def _complex_rule(node_factor, weight_factor):
+    """Gauss-Legendre with its nodes and weights multiplied by constants"""
+    integrator = GaussLegendre()
+
+    def scaled_roots(n):
+        roots, weights = scipy.special.roots_legendre(n)
+        return roots * node_factor, weights * weight_factor
+
+    integrator._root_fn = scaled_roots
+    return integrator
+
+
+def _run_complex_rule_tests(backend, precision):
+    """Rules with complex nodes or weights keep their imaginary part in either precision."""
+    domain = anp.array([[0.0, 1.0]], dtype=to_backend_dtype(precision, like=backend), like=backend)
+    complex_dtype = {"float32": "complex64", "float64": "complex128"}[precision]
+    tolerance = {"float32": 1e-6, "float64": 1e-14}[precision]
+
+    def integrand(points):
+        # The cast is only needed by TensorFlow, which multiplies equal dtypes only.
+        return astype(points[:, 0] ** 2, complex_dtype)
+
+    # With nodes (1 + z * t) / 2 and t on [-1, 1], x**2 integrates to (1 + z**2 / 3) / 4.
+    node_factor = 1 + 0.5j
+    for integrator, expected in [
+        (_complex_rule(1, 1j), 1j / 3),
+        (_complex_rule(node_factor, 1), (1 + node_factor**2 / 3) / 4),
+    ]:
+        value = integrator.integrate(integrand, dim=1, N=9, integration_domain=domain)
+        assert get_dtype_name(value) == complex_dtype
+        assert abs(complex(to_numpy(value)) - expected) < tolerance
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_compiled_torch_keeps_complex_weights(dtype):
+    """Compiled rules keep the imaginary part of their weights, too."""
+    domain = torch.tensor([[0.0, 1.0]], dtype=dtype)
+    integrate = _complex_rule(1, 1j).get_jit_compiled_integrate(
+        dim=1, N=9, integration_domain=domain
+    )
+    value = integrate(lambda points: points[:, 0] ** 2, domain)
+    assert value.dtype == dtype.to_complex()
+    assert abs(complex(value) - 1j / 3) < 4 * torch.finfo(dtype).eps
+
+
 @pytest.mark.parametrize("integrator_class", [GaussLegendre, Trapezoid])
 @pytest.mark.parametrize("compile_dtype", [torch.float32, torch.float64])
 def test_compiled_torch_follows_domain_precision(compile_dtype, integrator_class):
@@ -344,6 +389,27 @@ test_float32_jit_tensorflow = setup_test_for_backend(
     _run_float32_jit_tests, "tensorflow", "float32"
 )
 test_float32_jit_jax = setup_test_for_backend(_run_float32_jit_tests, "jax", "float32")
+
+test_complex_rule_numpy_float32 = setup_test_for_backend(
+    _run_complex_rule_tests, "numpy", "float32"
+)
+test_complex_rule_numpy_float64 = setup_test_for_backend(
+    _run_complex_rule_tests, "numpy", "float64"
+)
+test_complex_rule_torch_float32 = setup_test_for_backend(
+    _run_complex_rule_tests, "torch", "float32"
+)
+test_complex_rule_torch_float64 = setup_test_for_backend(
+    _run_complex_rule_tests, "torch", "float64"
+)
+test_complex_rule_jax_float32 = setup_test_for_backend(_run_complex_rule_tests, "jax", "float32")
+test_complex_rule_jax_float64 = setup_test_for_backend(_run_complex_rule_tests, "jax", "float64")
+test_complex_rule_tensorflow_float32 = setup_test_for_backend(
+    _run_complex_rule_tests, "tensorflow", "float32"
+)
+test_complex_rule_tensorflow_float64 = setup_test_for_backend(
+    _run_complex_rule_tests, "tensorflow", "float64"
+)
 
 test_node_limit_numpy = setup_test_for_backend(_run_node_limit_tests, "numpy", "float64")
 test_node_limit_torch = setup_test_for_backend(_run_node_limit_tests, "torch", "float64")

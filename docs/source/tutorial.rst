@@ -328,8 +328,8 @@ Plotting this is tricky, so let's directly move to the integrals.
 
 Let's start with just 3 points per dimension, i.e., :math:`3^{10}=59,049` sample points.
 
-**Note**: *torchquad* currently only supports equal numbers of points per dimension.
-We are working on giving the user more flexibility on this point.
+**Note**: a single ``N`` is split into equal numbers of points per dimension.
+See `Different numbers of points per dimension`_ for choosing them separately.
 
 .. code:: python
 

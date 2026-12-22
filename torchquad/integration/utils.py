@@ -4,7 +4,7 @@ autoray, which are registered when importing this file
 """
 
 from autoray import numpy as anp
-from autoray import infer_backend, register_function
+from autoray import astype, get_dtype_name, infer_backend, register_function
 from functools import lru_cache, partial
 from ..utils.library_logger import logger, raised_minimum_level
 import warnings
@@ -48,6 +48,28 @@ def _linspace_with_grads(start, stop, N, requires_grad):
             # the dtype argument here
             return anp.linspace(start, stop, N)
         return anp.linspace(start, stop, N, dtype=start.dtype)
+
+
+def _astype_precision_of(values, reference):
+    """Cast values to the precision of a reference, without changing real to complex or back.
+
+    A plain cast of complex values to the dtype of a real reference would silently
+    discard their imaginary part.
+
+    Args:
+        values (backend tensor): Real or complex values.
+        reference (backend tensor): Real or complex tensor whose precision is used.
+
+    Returns:
+        backend tensor: The values, in the precision of the reference
+    """
+    reference_dtype = get_dtype_name(reference)
+    is_double = reference_dtype in ("float64", "complex128")
+    if get_dtype_name(values).startswith("complex"):
+        return astype(values, "complex128" if is_double else "complex64")
+    if reference_dtype.startswith("complex"):
+        return astype(values, "float64" if is_double else "float32")
+    return astype(values, reference_dtype)
 
 
 def _add_at_indices(target, indices, source, is_sorted=False):

@@ -1,8 +1,8 @@
 import numpy
-from autoray import astype, get_dtype_name
 from autoray import numpy as anp
 
 from .grid_integrator import GridIntegrator
+from .utils import _astype_precision_of
 
 #: Largest number of nodes *per dimension* a Gaussian rule will build.
 #:
@@ -108,7 +108,7 @@ class Gaussian(GridIntegrator):
             # NumPy computes the roots in float64, whatever the precision of the domain.
             # Casting here leaves the signature of _roots, which subclasses use, unchanged.
             roots = self._roots(N, backend, requires_grad)
-            roots = astype(roots, get_dtype_name(integration_domain))
+            roots = _astype_precision_of(roots, integration_domain)
             return self._resize_roots(integration_domain, roots)
 
         return f

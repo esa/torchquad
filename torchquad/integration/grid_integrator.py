@@ -5,6 +5,7 @@ from ..utils.library_logger import logger
 from .base_integrator import BaseIntegrator
 from .integration_grid import IntegrationGrid, _per_dimension_counts, grid_func
 from .utils import (
+    _astype_precision_of,
     _is_compiling,
     _setup_integration_domain,
     _torch_record_function,
@@ -49,7 +50,7 @@ class GridIntegrator(BaseIntegrator):
         weights = self._weights(n_per_dim, dim, infer_backend(grid_points))
         if weights is None:
             return None
-        return astype(weights, get_dtype_name(grid_points))
+        return _astype_precision_of(weights, grid_points)
 
     def integrate(self, fn, dim, N, integration_domain, backend, args=None):
         """Integrate the passed function on the passed domain using a Composite Newton Cotes rule.
