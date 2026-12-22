@@ -297,21 +297,21 @@ class GridIntegrator(BaseIntegrator):
 
                 return compiled_integrate
 
-            # Do the compilation when the returned function is executed the
-            # first time with a domain of a given precision. The recorded steps
-            # have a fixed precision, so another one needs its own compilation.
+            # The trace fixes the domain dtype and the grid path selected by
+            # requires_grad. Match both to the domain passed on each call.
             compiled_funcs = {}
             example_domain = integration_domain
 
             def lazy_compiled_integrate(fn, integration_domain):
                 dtype = integration_domain.dtype
-                if dtype not in compiled_funcs:
-                    example = example_domain
-                    if example.dtype != dtype:
-                        example = example.detach().to(dtype)
-                        example.requires_grad_(example_domain.requires_grad)
-                    compiled_funcs[dtype] = do_compile(fn, example)
-                return compiled_funcs[dtype](fn, integration_domain)
+                requires_grad = integration_domain.requires_grad
+                key = (dtype, requires_grad)
+                if key not in compiled_funcs:
+                    # Detach before setting requires_grad so the example domain
+                    # provided by the caller is not modified or traced as a non-leaf.
+                    example = example_domain.detach().to(dtype).requires_grad_(requires_grad)
+                    compiled_funcs[key] = do_compile(fn, example)
+                return compiled_funcs[key](fn, integration_domain)
 
             return lazy_compiled_integrate
 
