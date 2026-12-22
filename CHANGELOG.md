@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-22
+
+This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes
+precision and reproducibility bugs. It adds no public API.
+
+**Some numerical results change**, each described below: `GaussLegendre` and
+`Gaussian` in float32, the Newton-Cotes rules by floating-point rounding (and by
+more where the grid spacing was wrong), and seeded `VEGAS`, `Halton` and
+`Lattice` on CUDA. Seeded results on the CPU are unchanged.
+
 ### Changed
 - The contributing guide now explains how to run the test suite: single files
   and tests, skipped backends, GPU memory settings and CPU-only runs. Its setup
@@ -357,7 +367,8 @@ now raises on impossible node counts instead of exhausting memory.
 - Early public releases with the core Newton-Cotes, Monte Carlo, and VEGAS
   integrators on PyTorch.
 
-[Unreleased]: https://github.com/esa/torchquad/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/esa/torchquad/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/esa/torchquad/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/esa/torchquad/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/esa/torchquad/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/esa/torchquad/compare/v0.4.1...v0.5.0
