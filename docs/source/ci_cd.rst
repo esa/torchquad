@@ -81,7 +81,9 @@ The CI/CD pipeline consists of six main workflows:
    
    Test deployment for validation:
    
-   * Same process as PyPI deployment
+   * Same process as PyPI deployment, but uploads a release candidate: the
+     workflow asks for a number ``N`` and builds version ``X.Y.ZrcN``
+   * Every upload needs a new number, since a version cannot be uploaded twice
    * Targets Test PyPI for safe testing
    * Used to validate packages before production release
 
@@ -306,8 +308,9 @@ Production releases follow this process:
 1. **Code Review**: All changes go through PR review
 2. **Testing**: Full test suite must pass
 3. **Version Update**: Update version in ``pyproject.toml``
-4. **Test Deployment**: Deploy to Test PyPI first
-5. **Validation**: Test installation from Test PyPI
+4. **Test Deployment**: Deploy a release candidate to Test PyPI first
+5. **Validation**: Test installation from Test PyPI; after a fix, repeat with the
+   next release candidate
 6. **Production**: Manual trigger of PyPI deployment workflow
 
 **Required Secrets**:
