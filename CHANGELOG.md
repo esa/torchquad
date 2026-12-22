@@ -12,8 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes
 precision and reproducibility bugs. It adds no public API.
 
-**Some numerical results change**, each described below: `GaussLegendre` and
-`Gaussian` in float32 (PyTorch's default), the Newton-Cotes rules by
+**Some numerical results change**, each described below: the Newton-Cotes rules by
 floating-point rounding (and by more where the grid spacing was wrong), and
 seeded `VEGAS`, `Halton` and `Lattice` on CUDA. Seeded results on the CPU are unchanged.
 
@@ -25,20 +24,9 @@ seeded `VEGAS`, `Halton` and `Lattice` on CUDA. Seeded results on the CPU are un
   torchquad through `sys.path.append` now uses the installed package (#144).
 
 ### Fixed
-- `GaussLegendre` and `Gaussian` compute in the precision of the integration
-  domain. With a float32 domain or a float32 global precision, their nodes,
-  weights, sample points and results were float64, because the nodes and
-  weights come from NumPy in float64. They are still computed in float64 and
-  then cast. This also affects PyTorch code that sets no precision, since float32
-  is PyTorch's default. Float32 results are therefore less accurate than in 0.7.0:
-  typically by about 1e-7 relative to the integral, but by much more if positive
-  and negative parts nearly cancel, and values above about 3e38 overflow. An
-  integrand that combines the points with float64 tensors may need a cast. Use a
-  float64 domain or `set_up_backend(..., data_type="float64")` to get the
-  accuracy of 0.7.0 (#279).
 - The PyTorch function from `get_jit_compiled_integrate` of the grid-based
-  integrators follows the precision of the domain it is called with, not that of
-  the domain it was compiled for (#283).
+  integrators agrees with `integrate` for a domain of another precision than the
+  one it was compiled for (#283).
 - Uniform Newton-Cotes grids compute their spacing from the domain bounds and
   point counts, avoiding incorrect integral scaling when the first two grid
   coordinates round to the same value or to an inaccurate distance. On other
