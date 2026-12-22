@@ -1,6 +1,5 @@
 from autoray import numpy as anp
 from autoray import infer_backend, get_dtype_name, to_backend_dtype
-import importlib
 import pytest
 import random
 import warnings
@@ -20,44 +19,39 @@ from torchquad.utils.set_precision import set_precision
 from torchquad.utils.enable_cuda import enable_cuda
 
 
-def _run_tests_with_all_backends(func, func_extra_args=[{}]):
-    """Run a test function with all backends and supported precisions
-
-    Args:
-        func (function(dtype_name, backend, ...)): Function which runs tests
-        func_extra_args (list of dicts, optional): List of extra arguments which are passed to func. Defaults to one execution with no extra arguments.
-    """
-    # If JAX is tested before Tensorflow here, an out of memory error can
-    # happen because both allocate all memory on the GPU by default.
-    # The XLA_PYTHON_CLIENT_PREALLOCATE=false environment variable
-    # avoids the crash of JAX.
-    # For some reason it also does not crash if Tensorflow is tested
-    # before JAX, which is done here.
-    # Calling block_until_ready on all arrays created with JAX instead
-    # of changing the tests order did not avoid the crash for some
-    # reason.
-    for backend in ["numpy", "torch", "tensorflow", "jax"]:
-        if importlib.util.find_spec(backend) is None:
-            warnings.warn(f"Backend is not installed: {backend}")
-            continue
-        if backend == "torch":
-            enable_cuda()
-        for dtype_name in ["float32", "float64"]:
-            set_precision(dtype_name, backend=backend)
-            # Iterate over arguments in an inner loop here instead of an outer
-            # loop so that there are less switches between backends
-            for kwargs in func_extra_args:
-                func(dtype_name=dtype_name, backend=backend, **kwargs)
+# If JAX is tested before Tensorflow here, an out of memory error can
+# happen because both allocate all memory on the GPU by default.
+# The XLA_PYTHON_CLIENT_PREALLOCATE=false environment variable
+# avoids the crash of JAX.
+# For some reason it also does not crash if Tensorflow is tested
+# before JAX, which is done here.
+# Calling block_until_ready on all arrays created with JAX instead
+# of changing the tests order did not avoid the crash for some
+# reason.
+BACKENDS = ["numpy", "torch", "tensorflow", "jax"]
+PRECISIONS = ["float32", "float64"]
 
 
-def _run_linspace_with_grads_tests(dtype_name, backend, requires_grad):
+def _set_up_test(backend, dtype_name):
+    """Skip the test if the backend is not installed, otherwise set its precision"""
+    pytest.importorskip(backend)
+    if backend == "torch":
+        enable_cuda()
+    set_precision(dtype_name, backend=backend)
+
+
+@pytest.mark.parametrize("dtype_name", PRECISIONS)
+@pytest.mark.parametrize(
+    "backend, requires_grad",
+    # Currently only torch needs the requires_grad case distinction
+    [(backend, False) for backend in BACKENDS] + [("torch", True)],
+)
+def test_linspace_with_grads(dtype_name, backend, requires_grad):
     """
     Test _linspace_with_grads with the given dtype, numerical backend and
     requires_grad argument
     """
-    if requires_grad and backend != "torch":
-        # Currently only torch needs the requires_grad case distinction
-        return
+    _set_up_test(backend, dtype_name)
     print(
         f"Testing _linspace_with_grads; backend: {backend}, requires_grad:"
         f" {requires_grad}, precision: {dtype_name}"
@@ -78,21 +72,14 @@ def _run_linspace_with_grads_tests(dtype_name, backend, requires_grad):
     assert all(grid1d[i] < grid1d[i + 1] for i in range(9))
 
 
-def test_linspace_with_grads():
-    """Test _linspace_with_grads with all possible configurations"""
-    _run_tests_with_all_backends(
-        _run_linspace_with_grads_tests,
-        [{"requires_grad": True}, {"requires_grad": False}],
-    )
-
-
-def _run_add_at_indices_tests(dtype_name, backend):
+@pytest.mark.parametrize("dtype_name", PRECISIONS)
+# JAX and Tensorflow are not yet supported
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_add_at_indices(dtype_name, backend):
     """
     Test _add_at_indices with the given dtype and numerical backend
     """
-    # JAX and Tensorflow are not yet supported
-    if backend in ["jax", "tensorflow"]:
-        return
+    _set_up_test(backend, dtype_name)
     dtype_backend = to_backend_dtype(dtype_name, like=backend)
 
     print("Testing _add_at_indices for a simple identity case")
@@ -121,17 +108,13 @@ def _run_add_at_indices_tests(dtype_name, backend):
     assert anp.max(anp.abs(target - anp.array([0, 110, 1001], like=backend))) == 0
 
 
-def test_add_at_indices():
-    """Test _add_at_indices with all possible configurations"""
-    _run_tests_with_all_backends(_run_add_at_indices_tests)
-
-
-def _run_add_at_indices_in_order_tests(dtype_name, backend):
+@pytest.mark.parametrize("dtype_name", PRECISIONS)
+def test_add_at_indices_in_order(dtype_name):
     """
     Test that _add_at_indices_in_order adds the same values as scatter_add_ (issue #278)
     """
-    if backend != "torch":
-        return
+    backend = "torch"
+    _set_up_test(backend, dtype_name)
     dtype_backend = to_backend_dtype(dtype_name, like=backend)
     generator = random.Random(278)
     # Index 7 receives no values
@@ -194,15 +177,13 @@ def test_cumsum_in_order():
         assert torch.equal(result.cpu(), expected)
 
 
-def test_add_at_indices_in_order():
-    """Test _add_at_indices_in_order with all backends and precisions"""
-    _run_tests_with_all_backends(_run_add_at_indices_in_order_tests)
-
-
-def _run_setup_integration_domain_tests(dtype_name, backend):
+@pytest.mark.parametrize("dtype_name", PRECISIONS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_setup_integration_domain(dtype_name, backend):
     """
     Test _setup_integration_domain with the given dtype and numerical backend
     """
+    _set_up_test(backend, dtype_name)
     print(f"Testing _setup_integration_domain; backend: {backend}, precision: {dtype_name}")
 
     # Domain given as List with Python floats
@@ -259,11 +240,6 @@ def _run_setup_integration_domain_tests(dtype_name, backend):
         _setup_integration_domain(3, custom_domain, None)
 
 
-def test_setup_integration_domain():
-    """Test _setup_integration_domain with all possible configurations"""
-    _run_tests_with_all_backends(_run_setup_integration_domain_tests)
-
-
 def test_torch_export_keeps_values_and_gradients():
     """The replacement for torch.jit.trace records a function which stays differentiable"""
     torch = pytest.importorskip("torch")
@@ -288,10 +264,13 @@ def test_torch_export_keeps_values_and_gradients():
     assert gradient.tolist() == [12.0, -4.0]
 
 
-def _run_is_compiling_tests(dtype_name, backend):
+@pytest.mark.parametrize("dtype_name", PRECISIONS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_is_compiling(dtype_name, backend):
     """
     Test _is_compiling with the given dtype and numerical backend
     """
+    _set_up_test(backend, dtype_name)
     dtype = to_backend_dtype(dtype_name, like=backend)
     x = anp.array([[0.0, 1.0], [1.0, 2.0]], dtype=dtype, like=backend)
     assert not _is_compiling(x), f"_is_compiling has a false positive with backend {backend}"
@@ -326,11 +305,6 @@ def _run_is_compiling_tests(dtype_name, backend):
         tf.function(check_compiling, jit_compile=False)(x)
 
 
-def test_is_compiling():
-    """Test _is_compiling with all possible configurations"""
-    _run_tests_with_all_backends(_run_is_compiling_tests)
-
-
 def test_expand_func_values_and_squeeze_integral_kwargs():
     """Regression test for #203: the decorator must handle function_values whether
     it is passed positionally or as a keyword argument, and must no longer emit the
@@ -359,13 +333,5 @@ def test_expand_func_values_and_squeeze_integral_kwargs():
 
 
 if __name__ == "__main__":
-    try:
-        # used to run this test individually
-        test_linspace_with_grads()
-        test_add_at_indices()
-        test_add_at_indices_in_order()
-        test_setup_integration_domain()
-        test_is_compiling()
-        test_expand_func_values_and_squeeze_integral_kwargs()
-    except KeyboardInterrupt:
-        pass
+    # used to run this test individually
+    pytest.main([__file__])
