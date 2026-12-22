@@ -69,3 +69,12 @@ def test_jax_gradient_wrt_domain():
     b = 2.0
     grad = float(jax.grad(integral_to_b)(b))
     assert abs(grad - b**2) < 1e-5, f"jax d/db wrong: {grad} != {b**2}"
+
+    # The integration domain is a different kind of tracer in each of these.
+    transformed = {
+        "jit(grad)": jax.jit(jax.grad(integral_to_b))(b),
+        "grad(jit)": jax.grad(jax.jit(integral_to_b))(b),
+        "vmap(grad)": jax.vmap(jax.grad(integral_to_b))(jnp.array([b]))[0],
+    }
+    for name, value in transformed.items():
+        assert abs(float(value) - b**2) < 1e-5, f"jax {name} wrong: {value} != {b**2}"

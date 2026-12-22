@@ -92,7 +92,7 @@ as you go.
 ### 5. Open the release PRs for review
 
 Nothing is published anywhere until a human has read the diff. A version number
-uploaded to Test PyPI can never be reused, so review comes first.
+uploaded to PyPI can never be reused, so review comes first.
 
 - [ ] Finalize the release branch, then open PRs `release/X.Y.Z` → `main` **and**
       `release/X.Y.Z` → `develop`. Open both now; do not merge either yet.
@@ -107,25 +107,32 @@ uploaded to Test PyPI can never be reused, so review comes first.
       the exact tree that becomes the release.
 - [ ] Push any review fixes to the release branch and let CI go green again before
       moving on. Every later step consumes this tree; changing it afterwards means
-      burning a version number.
+      uploading and testing another release candidate.
 
-### 6. Test PyPI
+### 6. Release candidates on Test PyPI
+
+Test PyPI only gets release candidates (`X.Y.Zrc1`, `X.Y.Zrc2`, ...). The workflow adds
+the `rcN` suffix when it builds, so the release branch keeps `X.Y.Z` throughout.
 
 - [ ] Run [Upload Python Package to Test PyPI](https://github.com/esa/torchquad/actions/workflows/deploy_to_test_pypi.yml)
       and **select the release branch** in the "Run workflow" dropdown — it defaults to the
-      repository's default branch.
+      repository's default branch. Enter the candidate number: 1 first, then the next
+      unused one. Or run
+      `gh workflow run deploy_to_test_pypi.yml --ref <release branch> -f release_candidate=1`.
 - [ ] Install and smoke-test the TestPyPI artifact in a clean environment:
       ```bash
       uv venv --python 3.12 /tmp/tq && source /tmp/tq/bin/activate
       uv pip install --index-strategy unsafe-best-match \
                      --index-url https://test.pypi.org/simple/ \
-                     --extra-index-url https://pypi.org/simple "torchquad==X.Y.Z"
+                     --extra-index-url https://pypi.org/simple "torchquad==X.Y.Zrc1"
       python -c "import torchquad; print(torchquad.__version__); torchquad._deployment_test()"
       ```
       Pin the version and keep `--index-strategy unsafe-best-match`: uv otherwise
       stops at the first index that has the package at all, which is real PyPI with
       the previous release. (`pip install` with the same two index URLs needs no
       extra flag.)
+- [ ] If something is wrong, fix it on the release branch, let CI go green and repeat
+      this section with the next number. Ship only the tree of the last good candidate.
 - [ ] If this release adds or changes any non-Python package data, import something that
       reads that data here — `wheel-smoke` and `_deployment_test()` do not touch it, so a
       missing `[tool.setuptools.package-data]` entry is invisible until a user hits it.

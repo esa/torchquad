@@ -18,7 +18,7 @@ b. Clone the repo
 
       git clone https://github.com/esa/torchquad.git
 
-c. Set up the environment. ``environment_all_backends.yml`` creates a conda environment called ``torchquad`` with all four numerical backends (CPU builds); the base ``environment.yml`` installs none of them. Then install *torchquad* itself in editable mode together with the development tools.
+c. Set up the environment. ``environment_all_backends.yml`` creates a conda environment called ``torchquad`` with all four numerical backends (CPU builds); the base ``environment.yml`` installs only NumPy. Then install *torchquad* itself in editable mode together with the development tools.
 
    .. code-block:: bash
 
