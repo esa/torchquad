@@ -82,6 +82,30 @@ jobs:
           report-only-changed-files: false
           junitxml-path: ./tests/pytest.xml
 
+  # PyTorch 2.16 removed torch.jit.trace, which torchquad uses to compile with
+  # older versions. The jobs above install the latest PyTorch, so without this one
+  # nothing would test that path.
+  test-torch-jit-trace:
+    runs-on: ubuntu-latest
+    name: test (torch 2.15)
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install torchquad and all backends (CPU) with torch 2.15
+        run: |
+          uv venv --python 3.12
+          uv pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          uv pip install "jax[cpu]" tensorflow numpy
+          uv pip install -e ".[dev]"
+      - name: Test with pytest
+        run: |
+          source .venv/bin/activate
+          cd tests/
+          pytest -ra --error-for-skips .
+
   # Single-backend isolation: pins one backend so a breaking release of it is
   # caught in isolation. A CPU torch baseline is co-installed because several
   # test modules import torch at collection time; the pinned backend is the one

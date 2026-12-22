@@ -328,8 +328,8 @@ Plotting this is tricky, so let's directly move to the integrals.
 
 Let's start with just 3 points per dimension, i.e., :math:`3^{10}=59,049` sample points.
 
-**Note**: *torchquad* currently only supports equal numbers of points per dimension.
-We are working on giving the user more flexibility on this point.
+**Note**: a single ``N`` is split into equal numbers of points per dimension.
+See `Different numbers of points per dimension`_ for choosing them separately.
 
 .. code:: python
 
@@ -731,9 +731,8 @@ we can JIT-compile the performance-relevant parts of the integrate method:
     for integration_domain in domains:
         t0 = time.perf_counter()
         if integrate_compiled is None:
-            integrate_compiled = torch.jit.trace(
-                lambda dom: integrator.integrate(example_integrand, dim, N, dom),
-                (integration_domain,),
+            integrate_compiled = torch.compile(
+                lambda dom: integrator.integrate(example_integrand, dim, N, dom)
             )
         integrate_compiled(integration_domain)
         times_compiled_all.append(time.perf_counter() - t0)
@@ -749,9 +748,15 @@ we can JIT-compile the performance-relevant parts of the integrate method:
 
 This code shows two ways of compiling the integration.
 In the first case, we use ``integrator.get_jit_compiled_integrate``,
-which internally uses ``torch.jit.trace`` to compile performance-relevant code
-parts except the integrand evaluation.
-In the second case we directly compile ``integrator.integrate``.
+which internally records the performance-relevant code parts except the
+integrand evaluation with ``torch.jit.trace``.
+PyTorch 2.16 removed ``torch.jit.trace``, so ``torch.export`` is used there.
+It runs the recorded operations without optimizing them, so do not expect the
+first case to be faster than the uncompiled code with that version.
+In the second case we directly compile ``integrator.integrate`` with
+``torch.compile``, which needs a C++ compiler on the CPU. It compiles as much of
+the method as it can and runs the rest, such as the check of the domain's
+bounds, in Python.
 The function created in the first case may be a bit slower,
 but it works even if the integrand cannot be compiled and we can re-use it
 with other integrand functions.
@@ -761,7 +766,7 @@ following iterations the previously compiled functions are re-used.
 With JAX and Tensorflow it is also possible to compile the integration.
 In comparison to compilation with PyTorch,
 we would need to use ``jax.jit`` or ``tf.function`` instead of
-``torch.jit.trace`` to compile the whole integrate method.
+``torch.compile`` to compile the whole integrate method.
 ``get_jit_compiled_integrate`` automatically uses the compilation function
 which fits to the numerical backend.
 There is a special case with JAX and MonteCarlo:

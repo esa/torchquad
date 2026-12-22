@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-22
+
+This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes
+precision and reproducibility bugs. It adds no public API.
+
+**Some numerical results change**, each described below: the Newton-Cotes rules by
+floating-point rounding (and by more where the grid spacing was wrong), and
+seeded `VEGAS`, `Halton` and `Lattice` on CUDA. Seeded results on the CPU are unchanged.
+
+### Changed
+- The contributing guide now explains how to run the test suite: single files
+  and tests, skipped backends, GPU memory settings and CPU-only runs. Its setup
+  steps use `environment_all_backends.yml` and an editable install, since the
+  base `environment.yml` installs only NumPy. The last test file that imported
+  torchquad through `sys.path.append` now uses the installed package (#144).
+
+### Fixed
+- The PyTorch function from `get_jit_compiled_integrate` of the grid-based
+  integrators agrees with `integrate` for a domain of another precision than the
+  one it was compiled for (#283).
+- Uniform Newton-Cotes grids compute their spacing from the domain bounds and
+  point counts, avoiding incorrect integral scaling when the first two grid
+  coordinates round to the same value or to an inaccurate distance. On other
+  domains, results can change by floating-point rounding (#286).
+- `VEGAS` now reproduces bit for bit for a fixed seed on CUDA devices, as on the CPU.
+  Its map and stratification sums no longer use CUDA atomic additions or CUDA
+  cumulative sums, whose order changed between runs. Seeded results on CUDA differ
+  from 0.7.0, and `VEGAS` can be slower there; CPU results are unchanged (#278).
+- `get_jit_compiled_integrate` works with PyTorch 2.16, which removed
+  `torch.jit.trace`; it raised an `AttributeError` for every integrator there.
+  It now uses `torch.export` on that version, which gives the same results,
+  seeded `MonteCarlo` included, but does not make the integration faster. Older
+  PyTorch versions still use `torch.jit.trace`, so nothing changes for them (#291).
+- `jax.jit(jax.grad(...))` and `jax.vmap` with respect to the integration domain
+  work. The former raised a `TracerBoolConversionError` with recent JAX versions,
+  the latter with all versions.
+- With logging switched on, the JIT-compiled integrate functions no longer log
+  a "Computed integral" record for a traced result: JAX printed a tracer and
+  TensorFlow a graph tensor under loguru's own module name, so a host's
+  `logger.disable("torchquad")` did not silence it. While PyTorch
+  records a function, torchquad drops all records below WARNING, which used to
+  appear once per trace (#281).
+- Seeded PyTorch Halton sampling now uses the same continuous tail shifts on CPU
+  and CUDA. The CPU sequence is unchanged; seeded, scrambled points on CUDA differ
+  from 0.7.0 by up to about 5e-5 (#282).
+- Seeded PyTorch `Lattice` sampling uses the same random shift on CPU and CUDA.
+  CPU points are unchanged; seeded CUDA points differ from 0.7.0 (#282).
+
 ## [0.7.0] - 2026-11-12
 
 This release adds three samplers for `MonteCarlo` and per-dimension grid sizes,
@@ -314,7 +362,8 @@ now raises on impossible node counts instead of exhausting memory.
 - Early public releases with the core Newton-Cotes, Monte Carlo, and VEGAS
   integrators on PyTorch.
 
-[Unreleased]: https://github.com/esa/torchquad/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/esa/torchquad/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/esa/torchquad/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/esa/torchquad/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/esa/torchquad/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/esa/torchquad/compare/v0.4.1...v0.5.0

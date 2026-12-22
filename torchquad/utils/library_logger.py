@@ -16,6 +16,9 @@ level admits it, which holds for every handler and every module name.
 """
 
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from loguru import logger as _loguru_logger
 
@@ -38,6 +41,11 @@ class _LevelGate:
     minimum_level_number = math.inf
 
 
+# A temporary lower bound for the gate's level. It is separate from the gate, and local
+# to a thread, so that raising it cannot overwrite the level which the user has set.
+_temporary_minimum = ContextVar("torchquad_temporary_minimum_level", default=0)
+
+
 def set_minimum_level(level_name):
     """Let records at or above the given severity through the gate.
 
@@ -45,6 +53,26 @@ def set_minimum_level(level_name):
         level_name (str): One of the keys of :data:`LEVEL_NUMBERS`.
     """
     _LevelGate.minimum_level_number = LEVEL_NUMBERS[level_name]
+
+
+@contextmanager
+def raised_minimum_level(level_name) -> Iterator[None]:
+    """Drop records below the given severity while the block runs.
+
+    This affects only the current thread. A level the user set higher than
+    ``level_name`` stays in force.
+
+    Args:
+        level_name (str): One of the keys of :data:`LEVEL_NUMBERS`.
+
+    Yields:
+        None: Control to the block, with records below ``level_name`` dropped.
+    """
+    token = _temporary_minimum.set(max(_temporary_minimum.get(), LEVEL_NUMBERS[level_name]))
+    try:
+        yield
+    finally:
+        _temporary_minimum.reset(token)
 
 
 class _GatedLogger:
@@ -66,7 +94,9 @@ class _GatedLogger:
         return _GatedLogger(lazy=lazy)
 
     def _emit(self, level_name, message, arguments, keyword_arguments):
-        if LEVEL_NUMBERS[level_name] < _LevelGate.minimum_level_number:
+        if LEVEL_NUMBERS[level_name] < max(
+            _LevelGate.minimum_level_number, _temporary_minimum.get()
+        ):
             return
         # depth=2 skips this method and the public one above it, so the record
         # is attributed to the torchquad module that logged it.

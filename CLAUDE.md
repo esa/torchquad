@@ -24,15 +24,15 @@ conda activate torchquad
 pip install -e .
 ```
 
-The runtime dependencies are `loguru`, `scipy`, `numpy` and `autoray` (see `[project.dependencies]`); `environment.yml` is the base *development* environment and also carries test and docs tooling. `environment_all_backends.yml` adds PyTorch, JAX, and TensorFlow for full multi-backend test coverage. CI uses `environment_all_backends.yml`.
+The runtime dependencies are `loguru`, `scipy`, `numpy` and `autoray` (see `[project.dependencies]`); `environment.yml` is the base *development* environment and also carries test and docs tooling. `environment_all_backends.yml` adds PyTorch, JAX, and TensorFlow for full multi-backend test coverage. CI installs the same backends with `uv pip` (see `.github/workflows/run_tests.yml`).
 
 ```bash
-# Run all tests (must be from tests/ — sys.path.append-based imports)
+# Run all tests (from tests/, as CI does; needs `pip install -e .`)
 cd tests/ && pytest
 
 # Single test file / single test
 cd tests/ && pytest boole_test.py
-cd tests/ && pytest monte_carlo_test.py::test_monte_carlo
+cd tests/ && pytest monte_carlo_test.py::test_integrate_torch
 
 # Full CI command (coverage + skip-as-error)
 cd tests/ && pytest -ra --error-for-skips --junitxml=pytest.xml \
@@ -145,7 +145,7 @@ BaseIntegrator                 # integration/base_integrator.py
 
 ### Testing
 
-Tests under `tests/` import torchquad via `sys.path.append("../torchquad")`, so they must be run from `tests/`. Each integrator has its own test file (`boole_test.py`, `simpson_test.py`, etc.). Cross-backend coverage is achieved by parameterizing the same test bodies via `helper_functions.py::setup_test_for_backend`.
+Tests under `tests/` import the installed torchquad (`pip install -e .`) and are run from inside `tests/`, as CI does; shared helpers such as `helper_functions.py` are imported from there. Each integrator has its own test file (`boole_test.py`, `simpson_test.py`, etc.). Cross-backend coverage is achieved by parameterizing the same test bodies via `helper_functions.py::setup_test_for_backend`.
 
 Common analytic integrands live in `integration_test_functions.py`.
 

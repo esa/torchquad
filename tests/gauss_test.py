@@ -1,7 +1,10 @@
 import pytest
-from autoray import numpy as anp, to_backend_dtype, to_numpy
+import scipy.special
+import torch
+from autoray import numpy as anp, astype, get_dtype_name, to_backend_dtype, to_numpy
 
 import torchquad.integration.gaussian as gaussian_module
+from torchquad import Trapezoid
 from torchquad.integration.gaussian import (
     MAX_NODES_PER_DIMENSION,
     GaussLegendre,
@@ -172,6 +175,58 @@ def _run_default_jit_factory_tests(backend, _precision):
     assert callable(GaussLegendre().get_jit_compiled_integrate(dim=1, backend=backend))
 
 
+def _complex_rule(node_factor, weight_factor):
+    """Gauss-Legendre with its nodes and weights multiplied by constants"""
+    integrator = GaussLegendre()
+
+    def scaled_roots(n):
+        roots, weights = scipy.special.roots_legendre(n)
+        return roots * node_factor, weights * weight_factor
+
+    integrator._root_fn = scaled_roots
+    return integrator
+
+
+def _run_complex_rule_tests(backend, precision):
+    """Rules with complex nodes or weights keep their imaginary part."""
+    domain = anp.array([[0.0, 1.0]], dtype=to_backend_dtype(precision, like=backend), like=backend)
+
+    def integrand(points):
+        # The cast is only needed by TensorFlow, which multiplies equal dtypes only.
+        return astype(points[:, 0] ** 2, "complex128")
+
+    # With nodes (1 + z * t) / 2 and t on [-1, 1], x**2 integrates to (1 + z**2 / 3) / 4.
+    node_factor = 1 + 0.5j
+    for integrator, expected in [
+        (_complex_rule(1, 1j), 1j / 3),
+        (_complex_rule(node_factor, 1), (1 + node_factor**2 / 3) / 4),
+    ]:
+        value = integrator.integrate(integrand, dim=1, N=9, integration_domain=domain)
+        assert get_dtype_name(value) == "complex128"
+        assert abs(complex(to_numpy(value)) - expected) < 1e-14
+
+
+@pytest.mark.parametrize("integrator_class", [GaussLegendre, Trapezoid])
+@pytest.mark.parametrize("compile_dtype", [torch.float32, torch.float64])
+def test_compiled_torch_matches_integrate_in_each_precision(compile_dtype, integrator_class):
+    """The compiled integrator agrees with integrate for domains of either precision."""
+    integrator = integrator_class()
+
+    def integrand(points):
+        return torch.exp(points[:, 0])
+
+    integrate = integrator.get_jit_compiled_integrate(
+        dim=1, N=21, integration_domain=torch.tensor([[-1.0, 1.0]], dtype=compile_dtype)
+    )
+    for dtype in [torch.float32, torch.float64, torch.float32]:
+        domain = torch.tensor([[-1.0, 1.0]], dtype=dtype)
+        value = integrate(integrand, domain)
+        expected = integrator.integrate(integrand, dim=1, N=21, integration_domain=domain)
+        assert value.dtype == expected.dtype
+        epsilon = torch.finfo(expected.dtype).eps
+        torch.testing.assert_close(value, expected, rtol=4 * epsilon, atol=0)
+
+
 def _run_node_limit_tests(backend, _precision):
     """Too many nodes per dimension must raise before allocating, on every backend.
 
@@ -240,6 +295,17 @@ test_default_jit_nodes_torch = setup_test_for_backend(
 test_default_jit_nodes_jax = setup_test_for_backend(_run_default_jit_node_tests, "jax", "float64")
 test_default_jit_factory_tensorflow = setup_test_for_backend(
     _run_default_jit_factory_tests, "tensorflow", "float64"
+)
+
+test_complex_rule_numpy_float64 = setup_test_for_backend(
+    _run_complex_rule_tests, "numpy", "float64"
+)
+test_complex_rule_torch_float64 = setup_test_for_backend(
+    _run_complex_rule_tests, "torch", "float64"
+)
+test_complex_rule_jax_float64 = setup_test_for_backend(_run_complex_rule_tests, "jax", "float64")
+test_complex_rule_tensorflow_float64 = setup_test_for_backend(
+    _run_complex_rule_tests, "tensorflow", "float64"
 )
 
 test_node_limit_numpy = setup_test_for_backend(_run_node_limit_tests, "numpy", "float64")
