@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `Trapezoid`, `Simpson` and `Boole` work in 8 and more dimensions with
+  TensorFlow, which cannot slice tensors with more than eight axes. Results for
+  multi-dimensional integrands can change by floating-point rounding with NumPy (#301).
+
 ## [0.7.1] - 2026-12-22
 
 This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes

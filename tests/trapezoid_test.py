@@ -64,12 +64,6 @@ def _run_trapezoid_tests(backend, _precision):
     for error in errors:
         assert error < 6e-3
 
-    # Tensorflow crashes with an Op:StridedSlice UnimplementedError with 10
-    # dimensions
-    if backend == "tensorflow":
-        print("Skipping tensorflow 10D tests")
-        return
-
     # 10D Tests
     N = 10000
     errors, funcs = compute_integration_test_errors(
