@@ -1,5 +1,3 @@
-from autoray import numpy as anp
-
 from .newton_cotes import NewtonCotes
 
 
@@ -31,13 +29,6 @@ class Trapezoid(NewtonCotes):
         return 2**dim
 
     @staticmethod
-    def _apply_composite_rule(cur_dim_areas, dim, hs, domain):
-        """Apply composite Trapezoid quadrature.
-
-        cur_dim_areas will contain the areas per dimension
-        """
-        # We collapse dimension by dimension
-        for cur_dim in range(dim):
-            cur_dim_areas = hs[cur_dim] / 2.0 * (cur_dim_areas[..., 0:-1] + cur_dim_areas[..., 1:])
-            cur_dim_areas = anp.sum(cur_dim_areas, axis=len(cur_dim_areas.shape) - 1)
-        return cur_dim_areas
+    def _segment_areas(values, h):
+        """Get the areas of the Trapezoid segments along the last axis"""
+        return h / 2.0 * (values[:, 0:-1] + values[:, 1:])

@@ -68,12 +68,6 @@ def _run_simpson_tests(backend, _precision):
     for error in errors:
         assert error < 5e-6
 
-    # Tensorflow crashes with an Op:StridedSlice UnimplementedError with 10
-    # dimensions
-    if backend == "tensorflow":
-        print("Skipping tensorflow 10D tests")
-        return
-
     # 10D Tests
     N = 3**10
     errors, funcs = compute_integration_test_errors(

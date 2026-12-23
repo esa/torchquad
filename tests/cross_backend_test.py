@@ -133,10 +133,47 @@ test_integer_domain_tensorflow = setup_test_for_backend(_integer_domain_test, "t
 test_integer_domain_jax = setup_test_for_backend(_integer_domain_test, "jax", None)
 
 
+def _eight_dimensions_test(backend):
+    """Newton-Cotes rules must work with more axes than TensorFlow can slice (#301).
+
+    Args:
+        backend (str): Numerical backend under test.
+    """
+    dtype = to_backend_dtype("float64", like=backend)
+    integration_domain = anp.array([[0.0, 1.0]] * 8, like=backend, dtype=dtype)
+
+    for integrator_cls in [Trapezoid, Simpson, Boole]:
+        integrator = integrator_cls()
+        N = integrator._get_minimal_N(8)
+        results = [integrator.integrate(_sum_and_first, 8, N, integration_domain)]
+        if backend != "numpy":
+            compiled = integrator.get_jit_compiled_integrate(8, N, backend=backend)
+            results.append(compiled(_sum_and_first, integration_domain))
+        for result in results:
+            np.testing.assert_allclose(ar.to_numpy(result), [4.0, 0.5], rtol=1e-12)
+
+
+def _sum_and_first(x):
+    """A linear integrand with two outputs."""
+    return anp.stack([anp.sum(x, axis=1), x[:, 0]], axis=1)
+
+
+test_eight_dimensions_numpy = setup_test_for_backend(_eight_dimensions_test, "numpy", None)
+test_eight_dimensions_torch = setup_test_for_backend(_eight_dimensions_test, "torch", None)
+test_eight_dimensions_tensorflow = setup_test_for_backend(
+    _eight_dimensions_test, "tensorflow", None
+)
+test_eight_dimensions_jax = setup_test_for_backend(_eight_dimensions_test, "jax", None)
+
+
 if __name__ == "__main__":
     test_cross_backend_agreement()
     test_integer_domain_numpy()
     test_integer_domain_torch()
     test_integer_domain_tensorflow()
     test_integer_domain_jax()
+    test_eight_dimensions_numpy()
+    test_eight_dimensions_torch()
+    test_eight_dimensions_tensorflow()
+    test_eight_dimensions_jax()
     print("All cross-backend tests passed!")

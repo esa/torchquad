@@ -1,6 +1,5 @@
 import warnings
 
-from autoray import numpy as anp
 from ..utils.library_logger import logger
 
 from .newton_cotes import NewtonCotes
@@ -29,23 +28,13 @@ class Simpson(NewtonCotes):
         return super().integrate(fn, dim, N, integration_domain, backend, args=args)
 
     @staticmethod
-    def _apply_composite_rule(cur_dim_areas, dim, hs, domain):
-        """Apply composite Simpson quadrature.
-        cur_dim_areas will contain the areas per dimension
-        """
-        # We collapse dimension by dimension
-        for cur_dim in range(dim):
-            cur_dim_areas = (
-                hs[cur_dim]
-                / 3.0
-                * (
-                    cur_dim_areas[..., 0:-2][..., ::2]
-                    + 4 * cur_dim_areas[..., 1:-1][..., ::2]
-                    + cur_dim_areas[..., 2:][..., ::2]
-                )
-            )
-            cur_dim_areas = anp.sum(cur_dim_areas, axis=len(cur_dim_areas.shape) - 1)
-        return cur_dim_areas
+    def _segment_areas(values, h):
+        """Get the areas of the Simpson segments along the last axis"""
+        return (
+            h
+            / 3.0
+            * (values[:, 0:-2][:, ::2] + 4 * values[:, 1:-1][:, ::2] + values[:, 2:][:, ::2])
+        )
 
     @staticmethod
     def _get_minimal_N(dim):

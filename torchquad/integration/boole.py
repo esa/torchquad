@@ -1,6 +1,5 @@
 import warnings
 
-from autoray import numpy as anp
 from ..utils.library_logger import logger
 
 from .newton_cotes import NewtonCotes
@@ -29,25 +28,19 @@ class Boole(NewtonCotes):
         return super().integrate(fn, dim, N, integration_domain, backend, args=args)
 
     @staticmethod
-    def _apply_composite_rule(cur_dim_areas, dim, hs, domain):
-        """Apply composite Boole quadrature.
-        cur_dim_areas will contain the areas per dimension
-        """
-        # We collapse dimension by dimension
-        for cur_dim in range(dim):
-            cur_dim_areas = (
-                hs[cur_dim]
-                / 22.5
-                * (
-                    7 * cur_dim_areas[..., 0:-4][..., ::4]
-                    + 32 * cur_dim_areas[..., 1:-3][..., ::4]
-                    + 12 * cur_dim_areas[..., 2:-2][..., ::4]
-                    + 32 * cur_dim_areas[..., 3:-1][..., ::4]
-                    + 7 * cur_dim_areas[..., 4:][..., ::4]
-                )
+    def _segment_areas(values, h):
+        """Get the areas of the Boole segments along the last axis"""
+        return (
+            h
+            / 22.5
+            * (
+                7 * values[:, 0:-4][:, ::4]
+                + 32 * values[:, 1:-3][:, ::4]
+                + 12 * values[:, 2:-2][:, ::4]
+                + 32 * values[:, 3:-1][:, ::4]
+                + 7 * values[:, 4:][:, ::4]
             )
-            cur_dim_areas = anp.sum(cur_dim_areas, axis=len(cur_dim_areas.shape) - 1)
-        return cur_dim_areas
+        )
 
     @staticmethod
     def _get_minimal_N(dim):
