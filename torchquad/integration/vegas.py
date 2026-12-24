@@ -67,7 +67,8 @@ class VEGAS(BaseIntegrator):
             args (list or tuple, optional): Extra arguments passed to the integrand as ``fn(points, *args)``. Defaults to None.
 
         Raises:
-            ValueError: If the integration_domain or backend argument is invalid
+            ValueError: If the integration_domain or backend argument is invalid, or
+                if the integrand returns NaN or infinite values
 
         Returns:
             backend-specific float or VEGASResult: Integral value, or a
@@ -101,6 +102,10 @@ class VEGAS(BaseIntegrator):
         if self.backend in ["jax", "tensorflow"]:
             raise ValueError(f"Unsupported numerical backend: {self.backend}")
         self.dtype = integration_domain.dtype
+        # The domain volume scales every function value, so an infinite domain
+        # would otherwise look like an integrand which returns NaN
+        if not anp.all(anp.isfinite(integration_domain)):
+            raise ValueError("VEGAS requires a finite integration_domain.")
         if rng is None:
             rng = RNG(backend=self.backend, seed=seed)
         elif seed is not None:
@@ -260,7 +265,7 @@ class VEGAS(BaseIntegrator):
             # Multiplying by 0.99999999 as the edge case of y=1 leads to an error
             yrnd = self.rng.uniform(size=[N_samples, self._dim], dtype=self.dtype) * 0.999999
             x = self.map.get_X(yrnd)
-            f_eval = self._eval(x).squeeze()
+            f_eval = self._evaluate_finite(x)
             jac = self.map.get_Jac(yrnd)
             jf_vec = f_eval * jac
             jf_vec2 = jf_vec**2
@@ -303,7 +308,7 @@ class VEGAS(BaseIntegrator):
         x = self.map.get_X(y)  # transform, EQ 8+9
 
         # Evaluate the integrand and remember the number of evaluations
-        f_eval = self._eval(x).squeeze()
+        f_eval = self._evaluate_finite(x)
 
         jac = self.map.get_Jac(y)  # compute jacobian
         jf_vec = f_eval * jac  # precompute product once
@@ -340,6 +345,34 @@ class VEGAS(BaseIntegrator):
         return acc
 
     # Helper funcs
+    def _evaluate_finite(self, sample_points):
+        """Evaluate the transformed integrand and reject NaN and infinite values.
+
+        A single non-finite value spreads to the whole map or stratification,
+        where it ends up in integer indices. On CUDA an invalid index makes the
+        device unusable until the process restarts, so the values have to be
+        checked before they are used.
+
+        Args:
+            sample_points (backend tensor): Sample points in the unit hypercube
+
+        Returns:
+            backend tensor: One finite function value per sample point
+
+        Raises:
+            ValueError: If a function value is NaN or infinite
+        """
+        function_values = self._eval(sample_points).squeeze()
+        if not anp.all(anp.isfinite(function_values)):
+            num_nan = int(anp.sum(anp.isnan(function_values)))
+            num_infinite = int(anp.sum(anp.isinf(function_values)))
+            raise ValueError(
+                f"The integrand returned {num_nan} NaN and {num_infinite} infinite value(s) for "
+                f"{sample_points.shape[0]} sample points. VEGAS requires finite function values "
+                f"on the whole integration_domain."
+            )
+        return function_values
+
     def _get_result(self):
         """Computes mean of results to estimate integral, EQ 30.
 

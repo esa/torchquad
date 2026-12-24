@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `VEGAS` raises a `ValueError` which names the problem if the integrand returns
+  NaN or infinite values, or if the integration domain is infinite. Previously
+  these values reached the adaptive map, which gave an unclear error on the CPU
+  and made the CUDA device unusable for the rest of the process (#299).
+
 ## [0.7.1] - 2026-12-22
 
 This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes

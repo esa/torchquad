@@ -6,6 +6,8 @@ import cProfile
 import pstats
 from unittest.mock import patch
 
+import pytest
+
 from torchquad.integration.vegas import VEGAS
 from torchquad.integration.rng import RNG
 
@@ -200,6 +202,55 @@ def _run_vegas_special_case_checks(backend, dtype_name):
     assert anp.abs(integral - 1.0) < 0.1
 
 
+def _run_vegas_non_finite_checks(backend, dtype_name):
+    """Test that VEGAS+ rejects non-finite integrand values and domains with a clear error (#299)"""
+    print(f"Testing VEGAS+ with non-finite values with {backend}, {dtype_name}")
+    integrator = VEGAS()
+
+    def integrate(fn, integration_domain=((0.0, 1.0),), **kwargs):
+        domain = [list(bounds) for bounds in integration_domain]
+        return integrator.integrate(
+            fn, len(domain), N=10000, integration_domain=domain, seed=0, backend=backend, **kwargs
+        )
+
+    def replace_below(bound, value):
+        return lambda x: anp.where(x[:, 0] < bound, x[:, 0] * 0.0 + value, x[:, 0])
+
+    # Without warmup and grid improvement the map is never updated, so the
+    # values have to be rejected independently of it
+    for use_warmup in (True, False):
+        for use_grid_improve in (True, False):
+            options = {"use_warmup": use_warmup, "use_grid_improve": use_grid_improve}
+            with pytest.raises(ValueError, match=r"integrand returned [1-9]\d* NaN and 0 infinite"):
+                integrate(replace_below(0.1, math.nan), **options)
+            for value in (math.inf, -math.inf):
+                with pytest.raises(
+                    ValueError, match=r"integrand returned 0 NaN and [1-9]\d* infinite"
+                ):
+                    integrate(replace_below(0.1, value), **options)
+
+    # Warmup evaluates the integrand five times, so the first NaN appears in the
+    # main loop here
+    num_calls = 0
+
+    def nan_after_warmup(x):
+        nonlocal num_calls
+        num_calls += 1
+        return x[:, 0] * (math.nan if num_calls > 5 else 1.0)
+
+    with pytest.raises(ValueError, match="integrand returned"):
+        integrate(nan_after_warmup)
+    assert num_calls == 6
+
+    # exp(-x^2) is finite everywhere, so the error has to name the domain
+    for integration_domain in (((0.0, math.inf),), ((0.0, 1.0), (-math.inf, 0.0))):
+        with pytest.raises(ValueError, match="finite integration_domain"):
+            integrate(lambda x: anp.exp(-(x[:, 0] ** 2)), integration_domain)
+
+    # The integrator stays usable after an error
+    assert anp.abs(integrate(lambda x: x[:, 0] ** 2) - 1.0 / 3.0) < 1e-3
+
+
 def _run_vegas_reproducibility_checks(backend, dtype_name):
     """Test that VEGAS+ gives the same result for the same seed, also on CUDA (issue #278)"""
     print(f"Testing VEGAS+ reproducibility with {backend}, {dtype_name}")
@@ -232,6 +283,14 @@ test_reproducibility_torch_float32 = setup_test_for_backend(
 )
 test_reproducibility_torch_float64 = setup_test_for_backend(
     _run_vegas_reproducibility_checks, "torch", "float64"
+)
+
+test_non_finite_numpy = setup_test_for_backend(_run_vegas_non_finite_checks, "numpy", "float64")
+test_non_finite_torch_float32 = setup_test_for_backend(
+    _run_vegas_non_finite_checks, "torch", "float32"
+)
+test_non_finite_torch_float64 = setup_test_for_backend(
+    _run_vegas_non_finite_checks, "torch", "float64"
 )
 
 
