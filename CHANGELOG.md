@@ -12,24 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   With `n` nodes per axis it integrates polynomials through degree `2n - 3`
   exactly along that axis (#285).
 
+## [0.7.1] - 2026-12-22
+
+This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes
+precision and reproducibility bugs. It adds no public API.
+
+**Some numerical results change**, each described below: the Newton-Cotes rules by
+floating-point rounding (and by more where the grid spacing was wrong), and
+seeded `VEGAS`, `Halton` and `Lattice` on CUDA. Seeded results on the CPU are unchanged.
+
 ### Changed
 - The contributing guide now explains how to run the test suite: single files
   and tests, skipped backends, GPU memory settings and CPU-only runs. Its setup
   steps use `environment_all_backends.yml` and an editable install, since the
-  base `environment.yml` installs no numerical backend. The last test file that
-  imported torchquad through `sys.path.append` now uses the installed package
-  (#144).
+  base `environment.yml` installs only NumPy. The last test file that imported
+  torchquad through `sys.path.append` now uses the installed package (#144).
 
 ### Fixed
-- `GaussLegendre` and `Gaussian` compute in the precision of the integration
-  domain. With a float32 domain or a float32 global precision, their nodes,
-  weights, sample points and results were float64, because the nodes and
-  weights come from NumPy in float64. They are still computed in float64 and
-  then cast, so float32 results now differ from 0.7.0 by float32 rounding
-  (#279).
 - The PyTorch function from `get_jit_compiled_integrate` of the grid-based
-  integrators follows the precision of the domain it is called with, not that of
-  the domain it was compiled for (#283).
+  integrators agrees with `integrate` for a domain of another precision than the
+  one it was compiled for (#283).
 - Uniform Newton-Cotes grids compute their spacing from the domain bounds and
   point counts, avoiding incorrect integral scaling when the first two grid
   coordinates round to the same value or to an inaccurate distance. On other
@@ -37,12 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `VEGAS` now reproduces bit for bit for a fixed seed on CUDA devices, as on the CPU.
   Its map and stratification sums no longer use CUDA atomic additions or CUDA
   cumulative sums, whose order changed between runs. Seeded results on CUDA differ
-  from 0.7.0; CPU results are unchanged (#278).
+  from 0.7.0, and `VEGAS` can be slower there; CPU results are unchanged (#278).
 - `get_jit_compiled_integrate` works with PyTorch 2.16, which removed
   `torch.jit.trace`; it raised an `AttributeError` for every integrator there.
   It now uses `torch.export` on that version, which gives the same results,
   seeded `MonteCarlo` included, but does not make the integration faster. Older
   PyTorch versions still use `torch.jit.trace`, so nothing changes for them (#291).
+- `jax.jit(jax.grad(...))` and `jax.vmap` with respect to the integration domain
+  work. The former raised a `TracerBoolConversionError` with recent JAX versions,
+  the latter with all versions.
 - With logging switched on, the JIT-compiled integrate functions no longer log
   a "Computed integral" record for a traced result: JAX printed a tracer and
   TensorFlow a graph tensor under loguru's own module name, so a host's
@@ -362,7 +367,8 @@ now raises on impossible node counts instead of exhausting memory.
 - Early public releases with the core Newton-Cotes, Monte Carlo, and VEGAS
   integrators on PyTorch.
 
-[Unreleased]: https://github.com/esa/torchquad/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/esa/torchquad/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/esa/torchquad/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/esa/torchquad/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/esa/torchquad/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/esa/torchquad/compare/v0.4.1...v0.5.0

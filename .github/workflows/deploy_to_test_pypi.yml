@@ -1,6 +1,12 @@
 name: Upload Python Package to Test PyPI
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      release_candidate:
+        description: "Release candidate number N; uploads X.Y.ZrcN. Use a new number for every upload."
+        required: true
+        type: string
 
 jobs:
   deploy:
@@ -17,6 +23,21 @@ jobs:
           # twine >=6.1.0 understands Metadata 2.4, which the PEP 639 license
           # expression in pyproject.toml produces.
           pip install build "twine>=6.1.0"
+      # An uploaded version can never be reused, so only release candidates go to
+      # Test PyPI. The suffix is added here and not committed: the release branch
+      # keeps the final version, and another candidate needs no version bump.
+      - name: Mark the version as a release candidate
+        env:
+          RELEASE_CANDIDATE: ${{ inputs.release_candidate }}
+        run: |
+          if ! [[ "$RELEASE_CANDIDATE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::The release candidate must be a number such as 1, not '$RELEASE_CANDIDATE'"
+            exit 1
+          fi
+          sed -i -E "s/^(version = \"[0-9]+\.[0-9]+\.[0-9]+)\"$/\1rc${RELEASE_CANDIDATE}\"/" pyproject.toml
+          sed -i -E "s/^(__version__ = \"[0-9]+\.[0-9]+\.[0-9]+)\"$/\1rc${RELEASE_CANDIDATE}\"/" torchquad/__init__.py
+          grep -E "^version = \"[0-9.]+rc${RELEASE_CANDIDATE}\"$" pyproject.toml
+          grep -E "^__version__ = \"[0-9.]+rc${RELEASE_CANDIDATE}\"$" torchquad/__init__.py
       - name: Build and publish to Test PyPI
         env:
           TWINE_USERNAME: "__token__"

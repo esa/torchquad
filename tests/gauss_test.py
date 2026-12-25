@@ -1,9 +1,7 @@
-import math
-
 import pytest
 import scipy.special
 import torch
-from autoray import numpy as anp, get_dtype_name, to_backend_dtype, to_numpy
+from autoray import numpy as anp, astype, get_dtype_name, to_backend_dtype, to_numpy
 
 import torchquad.integration.gaussian as gaussian_module
 from torchquad import Trapezoid
@@ -178,69 +176,41 @@ def _run_default_jit_factory_tests(backend, _precision):
     assert callable(GaussLegendre().get_jit_compiled_integrate(dim=1, backend=backend))
 
 
-def _float32_domain(backend):
-    return anp.array([[-1.0, 1.0]], like=backend, dtype=to_backend_dtype("float32", like=backend))
+def _complex_rule(node_factor, weight_factor):
+    """Gauss-Legendre with its nodes and weights multiplied by constants"""
+    integrator = GaussLegendre()
+
+    def scaled_roots(n):
+        roots, weights = scipy.special.roots_legendre(n)
+        return roots * node_factor, weights * weight_factor
+
+    integrator._root_fn = scaled_roots
+    return integrator
 
 
-# Integral of exp over [-1, 1]; the Gaussian base class always integrates over [-1, 1].
-_EXP_INTEGRAL = math.e - 1.0 / math.e
-
-
-def _run_float32_tests(backend, _precision):
-    """A float32 domain gives float32 points and a float32 result (#279)."""
+def _run_complex_rule_tests(backend, precision):
+    """Rules with complex nodes or weights keep their imaginary part."""
+    domain = anp.array([[0.0, 1.0]], dtype=to_backend_dtype(precision, like=backend), like=backend)
 
     def integrand(points):
-        assert get_dtype_name(points) == "float32"
-        return anp.exp(points[:, 0])
+        # The cast is only needed by TensorFlow, which multiplies equal dtypes only.
+        return astype(points[:, 0] ** 2, "complex128")
 
-    for integrator in [Gaussian(), GaussLegendre(), GaussLobattoLegendre()]:
-        value = integrator.integrate(
-            integrand, dim=1, N=11, integration_domain=_float32_domain(backend), backend=backend
-        )
-        assert get_dtype_name(value) == "float32"
-        assert abs(float(to_numpy(value)) - _EXP_INTEGRAL) < 1e-6
-
-
-def _run_float32_jit_tests(backend, _precision):
-    """Compiled Gaussian integration keeps a float32 domain's precision (#279)."""
-    for integrator in [GaussLegendre(), GaussLobattoLegendre()]:
-        integrate = integrator.get_jit_compiled_integrate(dim=1, N=11, backend=backend)
-        for _ in range(2):
-            value = integrate(lambda points: anp.exp(points[:, 0]), _float32_domain(backend))
-            assert get_dtype_name(value) == "float32"
-            assert abs(float(to_numpy(value)) - _EXP_INTEGRAL) < 1e-6
-
-
-class _GaussHermite(Gaussian):
-    """The custom integrator of the tutorial, with nodes and weights of its own"""
-
-    def __init__(self):
-        super().__init__()
-        self._root_fn = scipy.special.roots_hermite
-
-    @staticmethod
-    def _apply_composite_rule(cur_dim_areas, dim, hs, domain):
-        for _ in range(dim):
-            cur_dim_areas = anp.sum(cur_dim_areas, axis=len(cur_dim_areas.shape) - 1)
-        return cur_dim_areas
-
-
-def _run_float32_subclass_tests(backend, _precision):
-    """Subclasses need no dtype handling of their own to keep a float32 domain's precision."""
-    value = _GaussHermite().integrate(
-        lambda points: 1.0 - points[:, 0],
-        dim=1,
-        N=20,
-        integration_domain=_float32_domain(backend),
-    )
-    assert get_dtype_name(value) == "float32"
-    assert abs(float(to_numpy(value)) - math.sqrt(math.pi)) < 1e-6
+    # With nodes (1 + z * t) / 2 and t on [-1, 1], x**2 integrates to (1 + z**2 / 3) / 4.
+    node_factor = 1 + 0.5j
+    for integrator, expected in [
+        (_complex_rule(1, 1j), 1j / 3),
+        (_complex_rule(node_factor, 1), (1 + node_factor**2 / 3) / 4),
+    ]:
+        value = integrator.integrate(integrand, dim=1, N=9, integration_domain=domain)
+        assert get_dtype_name(value) == "complex128"
+        assert abs(complex(to_numpy(value)) - expected) < 1e-14
 
 
 @pytest.mark.parametrize("integrator_class", [GaussLegendre, GaussLobattoLegendre, Trapezoid])
 @pytest.mark.parametrize("compile_dtype", [torch.float32, torch.float64])
-def test_compiled_torch_follows_domain_precision(compile_dtype, integrator_class):
-    """The compiled integrator uses the precision of each domain it is called with."""
+def test_compiled_torch_matches_integrate_in_each_precision(compile_dtype, integrator_class):
+    """The compiled integrator agrees with integrate for domains of either precision."""
     integrator = integrator_class()
 
     def integrand(points):
@@ -253,8 +223,9 @@ def test_compiled_torch_follows_domain_precision(compile_dtype, integrator_class
         domain = torch.tensor([[-1.0, 1.0]], dtype=dtype)
         value = integrate(integrand, domain)
         expected = integrator.integrate(integrand, dim=1, N=21, integration_domain=domain)
-        assert value.dtype == dtype
-        torch.testing.assert_close(value, expected, rtol=4 * torch.finfo(dtype).eps, atol=0)
+        assert value.dtype == expected.dtype
+        epsilon = torch.finfo(expected.dtype).eps
+        torch.testing.assert_close(value, expected, rtol=4 * epsilon, atol=0)
 
 
 def _run_node_limit_tests(backend, _precision):
@@ -327,25 +298,16 @@ test_default_jit_factory_tensorflow = setup_test_for_backend(
     _run_default_jit_factory_tests, "tensorflow", "float64"
 )
 
-test_float32_numpy = setup_test_for_backend(_run_float32_tests, "numpy", "float32")
-test_float32_torch = setup_test_for_backend(_run_float32_tests, "torch", "float32")
-test_float32_jax = setup_test_for_backend(_run_float32_tests, "jax", "float32")
-test_float32_tensorflow = setup_test_for_backend(_run_float32_tests, "tensorflow", "float32")
-test_float32_subclass_numpy = setup_test_for_backend(
-    _run_float32_subclass_tests, "numpy", "float32"
+test_complex_rule_numpy_float64 = setup_test_for_backend(
+    _run_complex_rule_tests, "numpy", "float64"
 )
-test_float32_subclass_torch = setup_test_for_backend(
-    _run_float32_subclass_tests, "torch", "float32"
+test_complex_rule_torch_float64 = setup_test_for_backend(
+    _run_complex_rule_tests, "torch", "float64"
 )
-test_float32_subclass_jax = setup_test_for_backend(_run_float32_subclass_tests, "jax", "float32")
-test_float32_subclass_tensorflow = setup_test_for_backend(
-    _run_float32_subclass_tests, "tensorflow", "float32"
+test_complex_rule_jax_float64 = setup_test_for_backend(_run_complex_rule_tests, "jax", "float64")
+test_complex_rule_tensorflow_float64 = setup_test_for_backend(
+    _run_complex_rule_tests, "tensorflow", "float64"
 )
-test_float32_jit_torch = setup_test_for_backend(_run_float32_jit_tests, "torch", "float32")
-test_float32_jit_tensorflow = setup_test_for_backend(
-    _run_float32_jit_tests, "tensorflow", "float32"
-)
-test_float32_jit_jax = setup_test_for_backend(_run_float32_jit_tests, "jax", "float32")
 
 test_node_limit_numpy = setup_test_for_backend(_run_node_limit_tests, "numpy", "float64")
 test_node_limit_torch = setup_test_for_backend(_run_node_limit_tests, "torch", "float64")

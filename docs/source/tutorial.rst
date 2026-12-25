@@ -328,8 +328,8 @@ Plotting this is tricky, so let's directly move to the integrals.
 
 Let's start with just 3 points per dimension, i.e., :math:`3^{10}=59,049` sample points.
 
-**Note**: *torchquad* currently only supports equal numbers of points per dimension.
-We are working on giving the user more flexibility on this point.
+**Note**: a single ``N`` is split into equal numbers of points per dimension.
+See `Different numbers of points per dimension`_ for choosing them separately.
 
 .. code:: python
 
@@ -1087,12 +1087,10 @@ Currently, torchquad doesn't have built-in support for parametric domains, but y
                 
             batch_size = integration_domain.shape[0]
             
-            # Get Gaussian quadrature points and weights. They are float64, so
-            # cast them to the precision of the integration domain.
+            # Get Gaussian quadrature points and weights
             N = self._adjust_N(dim=1, N=N)
             roots = self._roots(N, backend, integration_domain.requires_grad)
-            roots = roots.to(integration_domain.dtype)
-            weights = self._weights(N, dim, backend).to(integration_domain.dtype)
+            weights = self._weights(N, dim, backend)
             
             # Resize roots for all domains at once
             grid_points = self._resize_roots(integration_domain, roots)  # [batch_size, N]
@@ -1161,7 +1159,7 @@ Output:
     Results shape: torch.Size([5])
     Numerical results: tensor([ 0.3333,  2.6667,  9.0000, 21.3333, 41.6667])
     Analytical results: tensor([ 0.3333,  2.6667,  9.0000, 21.3333, 41.6667])
-    Absolute errors: tensor([2.9802e-08, 2.3842e-07, 0.0000e+00, 1.9073e-06, 3.8147e-06])
+    Absolute errors: tensor([9.9341e-09, 7.9473e-08, 1.7764e-14, 6.3578e-07, 1.2716e-06])
 
 The key advantage of this approach is that all integrals are computed in a single vectorized operation, which can provide significant speedups:
 
@@ -1434,7 +1432,7 @@ It is of course possible to extend our provided Integrators, perhaps for a speci
 .. code:: python
 
     import scipy
-    from torchquad import Gaussian, set_up_backend
+    from torchquad import Gaussian
     from autoray import numpy as anp
 
     class GaussHermite(Gaussian):
@@ -1459,7 +1457,6 @@ It is of course possible to extend our provided Integrators, perhaps for a speci
                 cur_dim_areas = anp.sum(cur_dim_areas, axis=len(cur_dim_areas.shape) - 1)
             return cur_dim_areas
 
-    set_up_backend("torch", data_type="float64")
     gh=GaussHermite()
     integral=gh.integrate(lambda x: 1-x,dim=1,N=200) #integral from -inf to inf of np.exp(-(x**2))*(1-x)
     # Computed integral was 1.7724538509055168.
