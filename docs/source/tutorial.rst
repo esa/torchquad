@@ -81,9 +81,9 @@ abritrary dimensionality.
 +--------------+----------------------------------------------------+------------+
 | Gaussian     | Uses orthogonal polynomials to generate a grid     | Unequal    |
 | Quadrature   | of sample points along with corresponding weights. |            |
-|              | A `GaussLegendre` implementation is provided       |            |
-|              | as is a base `Gaussian` class that can be extended |            |
-|              | e.g., to other polynomials.                        |            |
+|              | `GaussLegendre` samples only interior points.      |            |
+|              | `GaussLobattoLegendre` includes both endpoints.    |            |
+|              | Subclass `Gaussian` to use other polynomials.      |            |
 +--------------+----------------------------------------------------+------------+
 | Monte Carlo  | Randomly chooses points at which the |br|          | Random     |
 |              | integrand is evaluated                             |            |
@@ -853,14 +853,15 @@ to the integrand as ``fn(points, *args)``:
     # equivalent to integrating lambda x: parametrized_integrand(x, 3.0, 2.0)
 
 ``args`` works with every integrator (``Trapezoid``, ``Simpson``, ``Boole``, ``GaussLegendre``,
-``MonteCarlo`` and ``VEGAS``) and defaults to ``None`` (no extra arguments).
+``GaussLobattoLegendre``, ``MonteCarlo`` and ``VEGAS``) and defaults to ``None`` (no extra arguments).
 
 Different numbers of points per dimension
 -----------------------------------------
 
-The grid-based integrators (``Trapezoid``, ``Simpson``, ``Boole`` and ``GaussLegendre``) normally
-split ``N`` evenly, using the same number of points along every dimension. If the integrand varies
-much faster along some dimensions than others, pass one point count per dimension instead:
+The grid-based integrators (``Trapezoid``, ``Simpson``, ``Boole``, ``GaussLegendre`` and
+``GaussLobattoLegendre``) normally split ``N`` evenly, using the same number of points along
+every dimension. If the integrand varies much faster along some dimensions than others,
+pass one point count per dimension instead:
 
 .. code:: python
 

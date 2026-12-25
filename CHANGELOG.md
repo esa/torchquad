@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GaussLobattoLegendre` includes both endpoints of each integration interval.
+  With `n` nodes per axis it integrates polynomials through degree `2n - 3`
+  exactly along that axis (#285).
+
 ## [0.7.1] - 2026-12-22
 
 This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes

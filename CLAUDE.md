@@ -107,6 +107,7 @@ torchquad/
 | ----------------- | ------------------------------------------------------------------------- |
 | `Trapezoid`, `Simpson`, `Boole` | Newton–Cotes deterministic rules                            |
 | `GaussLegendre`, `Gaussian`     | Gaussian quadrature                                          |
+| `GaussLobattoLegendre`          | Gaussian quadrature including both endpoints                 |
 | `MonteCarlo`                    | Plain MC                                                     |
 | `VEGAS`                         | Adaptive importance sampling                                 |
 | `IntegrationGrid`               | Tensor-product grid generator (used by Newton–Cotes)         |
@@ -125,6 +126,7 @@ BaseIntegrator                 # integration/base_integrator.py
 │   │   ├── Simpson            # integration/simpson.py
 │   │   └── Boole              # integration/boole.py
 │   └── GaussLegendre          # integration/gaussian.py (and Gaussian base)
+│       └── GaussLobattoLegendre
 ├── MonteCarlo                 # integration/monte_carlo.py
 └── VEGAS                      # integration/vegas.py (+ vegas_map.py, vegas_stratification.py)
 ```
