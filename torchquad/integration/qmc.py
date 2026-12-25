@@ -54,6 +54,10 @@ class Sobol:
           properties to hold; SciPy emits a warning otherwise.
         - This sampler targets the eager :meth:`MonteCarlo.integrate` path, not
           the JIT-compiled one (which builds its own RNG internally).
+          If a function calling :meth:`MonteCarlo.integrate` with it is
+          compiled with ``jax.jit`` or ``tf.function``, the randomization is
+          drawn once during compilation, so every compiled call reuses the
+          same points, even without a seed.
         - Per-backend Sobol implementations use different scrambling, so results
           are reproducible for a fixed ``seed`` within a backend but do not match
           bit-for-bit across backends.
@@ -243,8 +247,16 @@ class Lattice:
           construction above to be valid for this extensible lattice rule.
         - This sampler targets the eager :meth:`MonteCarlo.integrate` path, not
           the JIT-compiled one (which builds its own RNG internally).
+          If a function calling :meth:`MonteCarlo.integrate` with it is
+          compiled with ``jax.jit``, the shift is drawn once during
+          compilation, so every compiled call reuses the same points, even
+          without a seed. With ``tf.function``, an unseeded lattice draws a
+          new shift in every call. Like :class:`RNG`, it must then be
+          created outside the ``tf.function``.
         - The random shift is drawn via a fresh, per-call :class:`RNG`
-          instance rather than any backend's global RNG state, so
+          instance (on the ``tensorflow`` backend, via one
+          ``tf.random.Generator`` per unseeded sampler, or a stateless draw
+          from the seed) rather than any backend's global RNG state, so
           constructing or calling this sampler never affects unrelated
           random draws elsewhere in your program.
         - Unshifted points are bit-identical across backends; shifted points
@@ -291,6 +303,19 @@ class Lattice:
         self._seed = seed
         self._shift = shift
         self._tent = tent
+        if backend == "tensorflow" and shift:
+            # A tf.random.Generator holds a tf.Variable, which a tf.function may
+            # not create on every call, so the shift never creates one per call.
+            import tensorflow as tf
+
+            if seed is None:
+                self._tensorflow_generator = tf.random.Generator.from_non_deterministic_state()
+            else:
+                # The state tf.random.Generator.from_seed(seed) starts from, so
+                # a stateless draw from it gives the shift RNG(seed) would.
+                self._tensorflow_seed_state = tf.random.create_rng_state(
+                    seed, tf.random.Algorithm.PHILOX
+                )
 
     def uniform(self, size, dtype):
         """Draw rank-1 lattice points in ``[0, 1)`` (or ``[0, 1]`` if
@@ -376,6 +401,20 @@ class Lattice:
         Returns:
             backend tensor: ``[dim]`` values in ``[0, 1)``.
         """
+        if self._backend == "tensorflow":
+            if self._seed is None:
+                return self._tensorflow_generator.uniform(shape=[dim], dtype=dtype)
+            import tensorflow as tf
+
+            # Stateless, so concurrent calls cannot interleave with each other.
+            state = tf.bitcast(self._tensorflow_seed_state, tf.uint64)
+            return tf.raw_ops.StatelessRandomUniformV2(
+                shape=[dim],
+                key=state[-1:],
+                counter=state[:-1],
+                alg=tf.random.Algorithm.PHILOX.value,
+                dtype=dtype,
+            )
         # torch_save_state gives the shift its own generator; without it
         # RNG seeds PyTorch's global generator, which would disturb every
         # unrelated random draw in the caller's program.
@@ -495,6 +534,10 @@ class Halton:
           point set for integration.
         - This sampler targets the eager :meth:`MonteCarlo.integrate` path,
           not the JIT-compiled one (which builds its own RNG internally).
+          If a function calling :meth:`MonteCarlo.integrate` with it is
+          compiled with ``jax.jit`` or ``tf.function``, the randomization is
+          drawn once during compilation, so every compiled call reuses the
+          same points, even without a seed.
         - Per-backend Halton implementations use different scrambling, so
           results are reproducible for a fixed ``seed`` within a backend but
           do not match bit-for-bit across backends.
@@ -661,6 +704,10 @@ class RandomizedLatinHypercube:
           for :class:`Sobol` and :class:`Halton`.
         - This sampler targets the eager :meth:`MonteCarlo.integrate` path,
           not the JIT-compiled one (which builds its own RNG internally).
+          If a function calling :meth:`MonteCarlo.integrate` with it is
+          compiled with ``jax.jit`` or ``tf.function``, the randomization is
+          drawn once during compilation, so every compiled call reuses the
+          same points, even without a seed.
 
     **References:**
 
