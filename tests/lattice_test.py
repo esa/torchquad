@@ -571,3 +571,39 @@ def test_lattice_shift_leaves_global_torch_rng_untouched(seed):
         state_before = torch.get_rng_state().clone()
         Lattice(backend="torch", seed=seed).uniform([_N, _DIM], torch.float64)
         assert torch.equal(state_before, torch.get_rng_state())
+
+
+def _lattice_tf_function_test(backend, dtype_name):
+    """Lattice must work when ``MonteCarlo.integrate`` runs inside a ``tf.function``.
+
+    Regression test for issue #302: every call created a new
+    ``tf.random.Generator``, whose ``tf.Variable`` a ``tf.function`` may not
+    create, so tracing raised a ``ValueError``. A seeded lattice must give its
+    eager result on every compiled call, and an unseeded one a new shift.
+    """
+    import tensorflow as tf
+
+    integration_domain = tf.constant([[0.0, 1.0], [0.0, 1.0]], dtype=dtype_name)
+
+    def make_integrate(lattice):
+        def integrate(domain):
+            return MonteCarlo().integrate(
+                lambda x: x[:, 0] * x[:, 1], dim=2, N=_N, integration_domain=domain, rng=lattice
+            )
+
+        return integrate
+
+    seeded = make_integrate(Lattice(backend=backend, seed=0))
+    eager_result = seeded(integration_domain).numpy()
+    compiled_seeded = tf.function(seeded)
+    for _ in range(3):
+        assert compiled_seeded(integration_domain).numpy() == eager_result
+
+    compiled_unseeded = tf.function(make_integrate(Lattice(backend=backend)))
+    results = [compiled_unseeded(integration_domain).numpy() for _ in range(3)]
+    assert len(set(results)) == 3, f"tf.function reused the shift: {results}"
+
+
+test_lattice_tf_function_tensorflow = setup_test_for_backend(
+    _lattice_tf_function_test, "tensorflow", "float64"
+)

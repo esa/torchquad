@@ -775,6 +775,19 @@ the random number generator's current PRNGKey value needs to be an input and
 output of this function so that MonteCarlo generates different random numbers
 in each integration.
 torchquad's RNG class has methods to set and get this PRNGKey value.
+The quasi-Monte Carlo samplers (``Sobol``, ``Halton``, ``Lattice`` and
+``RandomizedLatinHypercube``) have no such methods:
+when a function which executes the integrate method with one of them is
+compiled with ``jax.jit`` or ``tf.function``,
+they draw their scrambling or random shift only once, during compilation,
+so every call of the compiled function uses the same sample points,
+even without a seed.
+The exception is ``Lattice`` with ``tf.function``,
+which draws a new shift in every call unless it is seeded.
+Like the RNG, an unseeded ``Lattice`` has to be created outside the compiled
+function.
+For independent estimates with the other samplers, call the integrate method
+without compiling it.
 
 The disadvantage of compilation is the additional time required to compile or
 re-compile the code,

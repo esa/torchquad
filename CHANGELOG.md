@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `Lattice` works with TensorFlow inside a `tf.function`, where it raised a
+  `ValueError` because every call created a new `tf.random.Generator`. An unseeded
+  lattice now keeps one generator, so it draws a new shift in every compiled call,
+  and a seeded one draws its shift statelessly from the seed; seeded points are
+  unchanged. The tutorial and the sampler
+  docstrings now say that the samplers otherwise draw their randomization only
+  once when `integrate` is compiled with `jax.jit` or `tf.function` (#302).
+
 ## [0.7.1] - 2026-12-22
 
 This release restores the JIT-compiled integrators on PyTorch 2.16 and fixes
